@@ -740,3 +740,93 @@ def test_cidr_family_mismatch_and_bad_prefixes_are_skipped():
     }
     assert rdap.resolve_cidr_base(services, "192.0.2.1/32") == "https://v4.example/"
     assert rdap.resolve_cidr_base(services, "2001:db8::1/128") == "https://v6.example/"
+
+
+# --- RFC 9224 section 4 paragraph 7 (root entry) and section 3 paragraph 10 (fallback) ---
+
+
+def test_root_entry_matches_every_domain():
+    services = {
+        "services": [
+            [["com"], ["https://rdap.com.example/"]],
+            [[""], ["https://rdap.root.example/"]],
+        ]
+    }
+    # "" is the root of the name space (RFC 9224 section 4 paragraph 7): it answers for a
+    # name no other entry covers, and any real match outranks it.
+    assert (
+        rdap.resolve_domain_base(services, "something.unlisted")
+        == "https://rdap.root.example/"
+    )
+    assert (
+        rdap.resolve_domain_base(services, "a.example.com")
+        == "https://rdap.com.example/"
+    )
+    # Without a root entry an unlisted name still has no service.
+    only_com = {"services": services["services"][:1]}
+    assert rdap.resolve_domain_base(only_com, "x.org") is None
+
+
+class _Resp:
+    status = 200
+    headers: dict[str, str] = {"Content-Type": "application/rdap+json"}
+
+    def __init__(self, body):
+        self.body = body
+
+    def read(self, *args):
+        return self.body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+
+def test_lookup_falls_back_to_the_next_base_on_a_transport_failure(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setenv("REGISTRATA_ENABLE_EXPERIMENTAL_RDAP", "1")
+    bootstrap = (
+        b'{"services":[[["test"],["http://plain.example/","https://secure.example/"]]]}'
+    )
+    asked: list[str] = []
+
+    def opener(req, timeout):
+        asked.append(req.full_url)
+        if req.full_url.endswith("dns.json"):
+            return _Resp(bootstrap)
+        if req.full_url.startswith("https://secure.example/"):
+            raise OSError("connection refused")
+        return _Resp(b'{"objectClassName":"domain","ldhName":"a.test"}')
+
+    result = rdap.lookup_rdap("a.test", cache_dir=tmp_path, timeout=1, opener=opener)
+    # https first (RFC 9224 section 3 paragraph 10), then the next base.
+    assert asked[1:] == [
+        "https://secure.example/domain/a.test",
+        "http://plain.example/domain/a.test",
+    ]
+    assert result.ok
+    assert result.url == "http://plain.example/domain/a.test"
+
+
+def test_lookup_does_not_fall_back_after_an_answer(tmp_path, monkeypatch):
+    import io
+
+    monkeypatch.setenv("REGISTRATA_ENABLE_EXPERIMENTAL_RDAP", "1")
+    asked: list[str] = []
+
+    def opener(req, timeout):
+        asked.append(req.full_url)
+        if req.full_url.endswith("dns.json"):
+            return _Resp(
+                b'{"services":[[["test"],["https://a.example/","http://b.example/"]]]}'
+            )
+        raise rdap.error.HTTPError(
+            req.full_url, 404, "Not Found", {}, io.BytesIO(b"{}")
+        )
+
+    result = rdap.lookup_rdap("a.test", cache_dir=tmp_path, timeout=1, opener=opener)
+    assert result.status == 404
+    assert asked[1:] == ["https://a.example/domain/a.test"]

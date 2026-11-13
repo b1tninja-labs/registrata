@@ -20,9 +20,10 @@
 | RFC 9910 | Proposed Standard (RDAP RIR search), not implemented | 2026-01 | 2026-11-09 |
 | RFC 2606 | Best Current Practice 32; updated by RFC 6761 | 1999-06 | 2026-11-09 |
 | RFC 7481 | Internet Standard (STD 95), published as Proposed Standard; the sixth member of STD 95 with RFC 7480, 9082, 9083 and 9224 (RDAP security services) | 2015-03 | 2026-11-13 |
-| RFC 8056 | Proposed Standard (EPP and RDAP status mapping), not implemented | 2017-01 | 2026-11-13 |
-| RFC 8605 | Informational (ICANN vCard extensions for RDAP), not implemented | 2019-05 | 2026-11-13 |
+| RFC 8056 | Proposed Standard (EPP and RDAP status mapping), implemented in `epp_status.py` | 2017-01 | 2026-11-13 |
+| RFC 8605 | Informational (ICANN vCard extensions for RDAP: the CONTACT-URI property and the CC parameter, nothing about abuse contacts), implemented in `model._parse_vcard` | 2019-05 | 2026-11-13 |
 | RFC 10037 | Proposed Standard (RDAP extension for DNS TTL values), new, not implemented | 2026-08 | 2026-11-13 |
+| RFC 9110 | Internet Standard (STD 97), HTTP Semantics; section 10.2.3 defines `Retry-After`, read for `rdap.rate-limit-honor`; six verified errata, none on that section | 2022-06 | 2026-11-13 |
 | RFC 7258 | Best Current Practice 188 (pervasive monitoring is an attack); cited by RFC 9224 section 3 paragraph 10 for preferring secure transport | 2014-05 | 2026-11-13 |
 | RFC 6761 | Proposed Standard | 2013-02 | 2026-11-09 |
 
@@ -50,11 +51,16 @@ Known errata, checked 2026-11-09 and relevant to code here:
 - **RFC 7481** (no errata) section 3.6 paragraph 3: the specific need for data integrity is assurance that
   HTTP 30x redirection hints and response elements are not modified in transit, and where the operator
   requires it HTTP over TLS MUST be used. It is why `rdap.redirect-policy` refuses an https to http
-  redirect. **RFC 10037, 8056, 8605 and 7258** have no errata.
+  redirect. **RFC 10037, 8056, 8605, 7258, 7480 and 9082** have no errata (9110 has six verified, none on
+  section 10.2.3).
 - **RFC 9224** (no errata) section 3 paragraph 3 says the elements of the Entry Array and of the Service URL
   Array are not ordered in any way, paragraph 10 says the secure versions SHOULD be preferred and tried
   first, and section 4 paragraph 3 says equally long matches are equivalent. The code used to take the first
-  URL of the array; see `rdap.bootstrap-prefer-https`.
+  URL of the array; see `rdap.bootstrap-prefer-https`. Section 3 paragraph 13 puts bootstrap entries in
+  A-label form, which is a rule about the registry, not about the query: RFC 9082 section 3.1.3 accepts
+  A-labels or U-labels in a query. The client converts a U-label name to A-labels so that it can match the
+  registry, and then sends the A-label form (`domain_alabel`). Section 4 paragraph 7 gives the root as the
+  entry `""` (`rdap.bootstrap-root-entry`).
 - RFC 2167 has no errata on file. Its section numbering is not machine-segmented in rfclib's index (see
   `ROADMAP.md`, "Known gap in the local RFC index"), so directive quotes are taken from the fetched text.
 
@@ -63,7 +69,10 @@ Rules this file follows, in the order they most often get broken:
 1. Cite the document. A secondary write-up is a lead, not a source.
 2. A section number is cited only if that section was read in full.
 3. Errata are checked at each milestone freeze, not once at the start.
-4. Where a claim came from a body outside the RFC series, that body is named here. This project has
+4. Where a claim came from a body outside the RFC series, that body is named here. The primarysource `iana`
+   collection carries the IANA `assignments/` registries (fetched on demand, nothing shipped), which is where
+   `tests/fixtures/iana/special-use-domain-names.xml` came from; it does not carry the RDAP bootstrap files
+   under `data.iana.org/rdap/`, which are not in its catalogue, so those stay a runtime fetch. This project has
    two: the IANA RDAP bootstrap registry and the root zone database behind `special_names`, and, once
    `hosts.registrable-domain` lands, the public suffix list (a dated, vendored data file with its source URL,
    retrieval date and SHA-256 recorded here; never fetched at runtime). The `registrata.facts/1` output schema

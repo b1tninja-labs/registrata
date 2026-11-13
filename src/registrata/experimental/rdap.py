@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 import ipaddress
 import json
 import logging
 import os
 import pathlib
+import re
 import threading
 import time
 from typing import Any, Callable
@@ -211,8 +214,72 @@ class RdapResult:
 NormalizedRecord = RegistrationRecord
 
 
+class _RedirectRefused(error.URLError):
+    """A redirect the default opener will not follow; never retried."""
+
+    def __str__(self) -> str:
+        return str(self.reason)
+
+
+class _RdapRedirectHandler(request.HTTPRedirectHandler):
+    """Follow redirects, but never from https to anything that is not https.
+
+    RFC 7480 section 5.2 has the server hand back a complete http(s) URL, and RFC 7481
+    section 3.6 paragraph 3 wants redirection hints protected in transit, which only TLS gives.
+    A hint that arrives over https and points at http has lost that protection, and a scheme
+    other than http or https is not RDAP at all, so both are refused rather than followed.
+    """
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        old = urlparse(req.full_url).scheme.lower()
+        new = urlparse(newurl).scheme.lower()
+        if new not in ("http", "https") or (old == "https" and new != "https"):
+            log_event(
+                logger,
+                logging.INFO,
+                "rdap_redirect_refused",
+                url=req.full_url,
+                location=newurl,
+                status=code,
+            )
+            raise _RedirectRefused(
+                f"refused redirect from {old} to {new or 'no scheme'}: {newurl}"
+            )
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_DEFAULT_OPENER = request.build_opener(_RdapRedirectHandler)
+
+
 def _default_opener(req: request.Request, timeout: float):
-    return request.urlopen(req, timeout=timeout)
+    return _DEFAULT_OPENER.open(req, timeout=timeout)
+
+
+_DELAY_SECONDS = re.compile(r"[0-9]+")
+
+
+def parse_retry_after(
+    value: str | None, *, now: datetime | None = None
+) -> float | None:
+    """Seconds to wait from a ``Retry-After`` value, or ``None`` when it is absent or unusable.
+
+    RFC 9110 section 10.2.3: ``Retry-After = HTTP-date / delay-seconds``, where delay-seconds is
+    ``1*DIGIT``. A date in the past is zero seconds. Anything else, a negative number, a
+    fraction, a list, is ignored, because honoring a value we cannot read would be a guess.
+    """
+    if value is None:
+        return None
+    text = value.strip()
+    if _DELAY_SECONDS.fullmatch(text):
+        return float(int(text))
+    try:
+        when = parsedate_to_datetime(text)
+    except (TypeError, ValueError):
+        return None
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=UTC)
+    current = now or datetime.now(UTC)
+    return max(0.0, (when - current).total_seconds())
 
 
 def http_get_json(
@@ -228,7 +295,15 @@ def http_get_json(
     retry_statuses: tuple[int, ...] = (429, 500, 502, 503, 504),
     max_bytes: int | None = DEFAULT_MAX_RESPONSE_BYTES,
     extra_headers: dict[str, str] | None = None,
+    max_retry_after: float = 60.0,
 ) -> RdapResult:
+    """GET one RDAP URL as JSON.
+
+    On a 429 or 503 carrying ``Retry-After`` (RFC 7480 section 5.5, RFC 9110 section 10.2.3) a
+    retry waits at least that long. A wait longer than ``max_retry_after`` seconds is not slept
+    through: the response is returned as it is, so a server cannot park a caller for an hour.
+    The default opener also refuses a redirect from https to http (:class:`_RdapRedirectHandler`).
+    """
     use_opener = opener or _default_opener
     if limiter is not None:
         key = limiter_key or urlparse(url).netloc or url
@@ -302,11 +377,29 @@ def http_get_json(
             current_error = RdapResult(
                 url=url, status=status, headers=resp_headers, error=str(exc)
             )
-            retryable = True
+            retryable = not isinstance(exc, _RedirectRefused)
 
         if retryable and attempt < retries:
             last_error = current_error or last_error
             delay = plan.delay(attempt)
+            if status in (429, 503):
+                asked = parse_retry_after(_header_value(resp_headers, "retry-after"))
+                if asked is not None:
+                    if asked > max_retry_after:
+                        log_event(
+                            logger,
+                            logging.INFO,
+                            "rdap_retry_after_too_long",
+                            url=url,
+                            status=status,
+                            retry_after=asked,
+                            cap=max_retry_after,
+                        )
+                        retryable = False
+                    else:
+                        delay = max(delay, asked)
+
+        if retryable and attempt < retries:
             log_event(
                 logger,
                 logging.INFO,
@@ -545,10 +638,21 @@ def _load_bootstrap(
 
 
 def _longest_domain_match(domain: str, names: list[str]) -> int:
+    """Length of the longest label-wise match of ``domain``, or ``-1`` for none.
+
+    RFC 9224 section 4 paragraph 7 says the root of the name space is the entry ``""``. It
+    matches every domain at length ``0``, so any real match outranks it and it answers only
+    when nothing else does.
+    """
     domain = domain.lower().rstrip(".")
-    best = 0
+    best = -1
     for name in names:
+        if name == "":
+            best = max(best, 0)
+            continue
         label = str(name).lower().rstrip(".")
+        if not label:
+            continue
         if domain == label or domain.endswith("." + label):
             best = max(best, len(label))
     return best
@@ -627,14 +731,14 @@ def resolve_domain_candidates(services: dict[str, Any], domain: str) -> list[str
     The match is label-wise and longest (section 4 paragraph 3). Entries that match equally long
     are equivalent, so their URLs are all returned; array position breaks no tie.
     """
-    best_len = 0
+    best_len = -1
     best: list[list[Any]] = []
     for names, urls in _service_entries(services):
         length = _longest_domain_match(domain, [n for n in names if isinstance(n, str)])
         if length > best_len:
             best_len = length
             best = [urls]
-        elif length == best_len and length > 0:
+        elif length == best_len and length >= 0:
             best.append(urls)
     return _ordered_candidates(best)
 
@@ -1109,6 +1213,118 @@ def query_rdap(
     return result
 
 
+_ASN_RESOURCE = re.compile(r"(?i)(?:autnum|as)?([0-9]+)")
+
+
+def domain_alabel(name: str) -> str:
+    """``name`` with every internationalized label as an A-label, without a trailing root dot.
+
+    RFC 9082 section 3.1.3 accepts A-labels and U-labels in a query but says a mixture SHOULD NOT
+    be sent, and RFC 9224 section 3 paragraph 13 keeps the bootstrap registry in A-label form, so
+    a client that wants to find the service for a U-label name has to convert before it matches.
+    Converting every label gives one consistent form for both. Raises ``ValueError`` for a name
+    that cannot be converted. The conversion is Python's ``idna`` codec, which is IDNA 2003: it
+    differs from RFC 5891 for a few code points (a sharp s, final sigma), so a name that depends
+    on them should arrive already as an A-label.
+    """
+    text = name.strip().rstrip(".")
+    if not text:
+        raise ValueError("empty domain name")
+    if text.isascii():
+        return text.lower()
+    try:
+        return text.encode("idna").decode("ascii").lower()
+    except UnicodeError as exc:
+        raise ValueError(f"cannot convert {name!r} to A-labels: {exc}") from exc
+
+
+def rdap_lookup_path(kind: str, value: str | int | None = None) -> str:
+    """The RFC 9082 section 3.1 path segment of an exact-match query, percent-encoded.
+
+    ``kind`` is ``ip`` (an address, or an address and prefix length), ``autnum`` (asplain),
+    ``domain``, ``nameserver``, ``entity`` or ``help``. A domain or nameserver is converted to
+    A-labels first (:func:`domain_alabel`). An address with an IPv6 zone identifier is refused:
+    section 3.1.1 paragraph 3 says RFC 6874 syntax MUST NOT be used.
+    """
+    if kind == "help":
+        return "/help"
+    if value is None or str(value).strip() == "":
+        raise ValueError(f"a {kind} query needs a value")
+    text = str(value).strip()
+    if kind == "ip":
+        if "%" in text:
+            raise ValueError("an IPv6 zone identifier is not valid in an RDAP query")
+        address, _, length = text.partition("/")
+        ipaddress.ip_address(address)  # raises ValueError
+        if length:
+            ipaddress.ip_network(text, strict=False)
+        return "/ip/" + quote(text, safe=":/")
+    if kind == "autnum":
+        if not text.isascii() or not text.isdigit():
+            raise ValueError(f"{text!r} is not an asplain AS number")
+        return f"/autnum/{int(text)}"
+    if kind in ("domain", "nameserver"):
+        return f"/{kind}/" + quote(domain_alabel(text), safe="")
+    if kind == "entity":
+        return "/entity/" + quote(text, safe="")
+    raise ValueError(f"unknown RDAP object class {kind!r}")
+
+
+#: RFC 9082 section 3.2: the search path, and the one query parameter each form takes.
+RDAP_SEARCH_PARAMETERS: dict[str, tuple[str, ...]] = {
+    "domains": ("name", "nsLdhName", "nsIp"),
+    "nameservers": ("name", "ip"),
+    "entities": ("fn", "handle"),
+}
+
+
+def rdap_search_path(kind: str, parameter: str, pattern: str) -> str:
+    """``domains?name=example*.com`` style search path (RFC 9082 section 3.2), percent-encoded.
+
+    A search takes exactly one parameter (section 3.2 paragraph 3), and the pattern keeps its
+    ``*`` unescaped: RFC 9082 section 4.1 gives the asterisk its meaning in a pattern, and
+    section 3.2.3 paragraph 10 requires the rest to be encoded per RFC 3986 (``Bobby%20Joe*``).
+    """
+    allowed = RDAP_SEARCH_PARAMETERS.get(kind)
+    if allowed is None:
+        raise ValueError(f"unknown RDAP search path {kind!r}")
+    if parameter not in allowed:
+        raise ValueError(
+            f"{kind} is searched by {', '.join(allowed)}, not {parameter!r}"
+        )
+    if not pattern:
+        raise ValueError("a search pattern must not be empty")
+    return f"/{kind}?{parameter}=" + quote(pattern, safe="*")
+
+
+def _classify_resource(
+    resource: str, kind: str | None, *, bootstrapped: bool
+) -> tuple[str, str]:
+    """(object class, value) for a free-form resource string, or the class the caller forced.
+
+    An address, with or without a prefix length, is an ``ip`` query (RFC 9082 section 3.1.1). An
+    ``AS`` or ``autnum`` prefix marks an AS number; bare digits do only when a bootstrap
+    registry is being asked, since against a chosen server they are as likely an entity handle.
+    A name with a dot is a domain, and anything else is an entity handle.
+    """
+    if kind is not None:
+        return kind, resource
+    if "/" in resource:
+        return "ip", resource
+    try:
+        ipaddress.ip_address(resource.split("%", 1)[0])
+    except ValueError:
+        pass
+    else:
+        return "ip", resource
+    match = _ASN_RESOURCE.fullmatch(resource)
+    if match and (bootstrapped or not resource.isdigit()):
+        return "autnum", match.group(1)
+    if "." in resource or bootstrapped:
+        return "domain", resource
+    return "entity", resource
+
+
 def lookup_rdap(
     resource: str,
     *,
@@ -1127,17 +1343,18 @@ def lookup_rdap(
     conditional_revalidate: bool = True,
     revalidation_ttl: float = 7 * 24 * 60 * 60,
     field_set: str | None = None,
+    kind: str | None = None,
 ) -> RdapResult:
     require(ExperimentalFeature.RDAP)
     resource = resource.strip()
     if not resource:
         raise ValueError("resource must not be empty")
+    if kind not in (None, "ip", "autnum", "domain", "nameserver", "entity"):
+        raise ValueError(f"unknown RDAP object class {kind!r}")
 
-    if base_url:
-        is_domain = "." in resource and not resource.isdigit()
-        path = f"/domain/{resource}" if is_domain else f"/entity/{resource}"
+    def ask(base: str, path: str) -> RdapResult:
         return query_rdap(
-            base_url,
+            base,
             path,
             timeout=timeout,
             opener=opener,
@@ -1153,83 +1370,67 @@ def lookup_rdap(
             field_set=field_set,
         )
 
-    try:
-        if "/" in resource:
-            kind = "ipv6" if ":" in resource else "ipv4"
-            services = load_bootstrap(
-                kind,
-                cache_dir=cache_dir,
-                timeout=timeout,
-                opener=opener,
-                limiter=limiter,
-                retries=retries,
-                backoff=backoff,
-                max_bytes=max_bytes,
-                conditional_refresh=conditional_refresh,
-            )
-            resolved = resolve_cidr_base(services, resource)
-            path = f"/ip/{resource}"
-        else:
-            lower = resource.lower()
-            if lower.startswith("autnum"):
-                asn_text = resource[len("autnum") :]
-            elif lower.startswith("as"):
-                asn_text = resource[len("as") :]
-            elif lower.isdigit():
-                asn_text = resource
-            else:
-                asn_text = None
+    def load(name: str) -> dict[str, Any]:
+        return load_bootstrap(
+            name,
+            cache_dir=cache_dir,
+            timeout=timeout,
+            opener=opener,
+            limiter=limiter,
+            retries=retries,
+            backoff=backoff,
+            max_bytes=max_bytes,
+            conditional_refresh=conditional_refresh,
+        )
 
-            if asn_text is not None and asn_text.isdigit():
-                services = load_bootstrap(
-                    "autnum",
-                    cache_dir=cache_dir,
-                    timeout=timeout,
-                    opener=opener,
-                    limiter=limiter,
-                    retries=retries,
-                    backoff=backoff,
-                    max_bytes=max_bytes,
-                    conditional_refresh=conditional_refresh,
-                )
-                resolved = resolve_autnum_base(services, int(asn_text))
-                path = f"/autnum/{int(asn_text)}"
-            else:
-                services = load_bootstrap(
-                    "domain",
-                    cache_dir=cache_dir,
-                    timeout=timeout,
-                    opener=opener,
-                    limiter=limiter,
-                    retries=retries,
-                    backoff=backoff,
-                    max_bytes=max_bytes,
-                    conditional_refresh=conditional_refresh,
-                )
-                resolved = resolve_domain_base(services, resource)
-                path = f"/domain/{resource}"
+    try:
+        object_class, value = _classify_resource(
+            resource, kind, bootstrapped=not base_url
+        )
+        path = rdap_lookup_path(object_class, value)
+        if base_url:
+            return ask(base_url, path)
+        if object_class == "entity":
+            # RFC 9082 section 3 paragraph 2: the bootstrap registries hold no entities.
+            return RdapResult(
+                url="",
+                error="an entity query needs base_url: the bootstrap registry has "
+                "no entries for entities (RFC 9082 section 3 paragraph 2)",
+            )
+        if object_class == "ip":
+            name = "ipv6" if ":" in value else "ipv4"
+            target = value if "/" in value else f"{value}/{128 if ':' in value else 32}"
+            candidates = resolve_cidr_candidates(load(name), target)
+        elif object_class == "autnum":
+            candidates = resolve_autnum_candidates(load("autnum"), int(value))
+        else:
+            # A nameserver is found through the domain registry, by its own host name.
+            candidates = resolve_domain_candidates(load("domain"), domain_alabel(value))
     except (ValueError, RuntimeError) as exc:
         return RdapResult(url="", error=str(exc))
 
-    if resolved is None:
+    if not candidates:
         return RdapResult(
             url="", error=f"no RDAP bootstrap entry found for {resource!r}"
         )
-    return query_rdap(
-        resolved,
-        path,
-        timeout=timeout,
-        opener=opener,
-        limiter=limiter,
-        retries=retries,
-        backoff=backoff,
-        cache=cache,
-        cache_ttl=cache_ttl,
-        force_refresh=force_refresh,
-        max_bytes=max_bytes,
-        conditional_revalidate=conditional_revalidate,
-        revalidation_ttl=revalidation_ttl,
-        field_set=field_set,
+    # RFC 9224 section 3 paragraph 10: the https base is tried first. A base that could not be
+    # reached at all (no HTTP status came back) yields to the next one; any answer, including
+    # a 404 or a 5xx, is the registry's and is returned as it is.
+    result: RdapResult | None = None
+    for base in candidates:
+        result = ask(base, path)
+        if result.status is not None or not result.error:
+            return result
+        log_event(
+            logger,
+            logging.INFO,
+            "rdap_base_unreachable",
+            base=base,
+            error=result.error,
+            remaining=len(candidates) - candidates.index(base) - 1,
+        )
+    return (
+        result if result is not None else RdapResult(url="", error="no base URL tried")
     )
 
 
@@ -1243,9 +1444,14 @@ __all__ = [
     "lookup_rdap",
     "normalize_rdap",
     "parse_link_header",
+    "parse_retry_after",
     "query_rdap",
     "rdap_error_details",
     "rdap_header_links",
+    "rdap_lookup_path",
+    "rdap_search_path",
+    "domain_alabel",
+    "RDAP_SEARCH_PARAMETERS",
     "order_service_urls",
     "resolve_autnum_base",
     "resolve_autnum_candidates",

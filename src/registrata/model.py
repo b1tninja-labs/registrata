@@ -11,6 +11,8 @@ from dataclasses import dataclass, field
 import re
 from typing import Any, Iterable
 
+from .epp_status import rdap_status
+
 _DATE_KEYS = {
     "registration": {
         "creation date",
@@ -123,6 +125,17 @@ class RegistrationRecord:
     subsetting: dict[str, Any] | None = None
     context: dict[str, Any] = field(default_factory=dict)
     raw: Any = None
+
+    @property
+    def rdap_statuses(self) -> list[str]:
+        """``statuses`` in the RDAP JSON Values spelling where RFC 8056 maps them.
+
+        A WHOIS answer says ``clientTransferProhibited``, an RDAP answer says ``client transfer
+        prohibited``; both come back as the latter, once each. A status outside the RFC 8056
+        mapping is kept as the registry wrote it. ``statuses`` itself is never rewritten.
+        """
+        out = [rdap_status(s) or s for s in self.statuses]
+        return list(dict.fromkeys(out))
 
     @property
     def incomplete(self) -> bool:
@@ -240,6 +253,26 @@ def _parse_vcard(vcard: Any) -> dict[str, Any]:
                 phones.append(phone)
         elif name == "adr":
             out["address_raw"] = value
+            # RFC 8605 section 3.1: the CC parameter carries the ISO 3166 two-letter code that
+            # the free-text country name of the ADR value cannot be relied on to.
+            params = prop[1] if len(prop) > 1 and isinstance(prop[1], dict) else {}
+            code = _clean(params.get("cc") or params.get("CC"))
+            if code and len(code) == 2 and code.isalpha():
+                out["country_code"] = code.upper()
+        elif name == "contact-uri":
+            # RFC 8605 section 2.1: a mailto, http or https URI standing in for a redacted
+            # address; PREF (RFC 6350 section 5.3) orders several, lowest first.
+            uri = _clean(value)
+            if uri and uri.lower().startswith(("mailto:", "http://", "https://")):
+                params = prop[1] if len(prop) > 1 and isinstance(prop[1], dict) else {}
+                pref = _clean(params.get("pref") or params.get("PREF"))
+                rank = int(pref) if pref and pref.isdigit() else 101
+                out.setdefault("_contact_uris", []).append((rank, uri))
+    ranked = out.pop("_contact_uris", None)
+    if ranked:
+        out["contact_uris"] = list(
+            dict.fromkeys(uri for _, uri in sorted(ranked, key=lambda item: item[0]))
+        )
     return out
 
 
@@ -916,7 +949,11 @@ def from_whois_fields(
 
     statuses: list[str] = []
     for key in _STATUS_KEY:
-        statuses.extend(_split_values(lowered.get(key, [])))
+        # "clientHold https://icann.org/epp#clientHold": the URL is the registry's pointer to the
+        # status definition, not a second status, so it is dropped rather than listed.
+        statuses.extend(
+            token for token in _split_values(lowered.get(key, [])) if "://" not in token
+        )
     record.statuses = list(dict.fromkeys(statuses))
 
     for action, keys in _DATE_KEYS.items():

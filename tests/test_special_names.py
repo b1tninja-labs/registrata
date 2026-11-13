@@ -231,3 +231,46 @@ def test_cli_reports_a_reserved_name_without_failing():
     assert payload["unqueryable"] == _RESERVED
     assert payload["errors"] == []
     assert "not queryable" in proc.stderr
+
+
+# --- the dated IANA snapshot ---
+
+SNAPSHOT = PROJECT_ROOT / "tests" / "fixtures" / "iana" / "special-use-domain-names.xml"
+SNAPSHOT_SHA256 = "2659dec6fdb0377ba1f12d7418eb34e38b312e5f739574aeb868e00e1bcdf1e4"
+IANA_NS = "{http://www.iana.org/assignments}"
+
+
+def _snapshot_rows() -> dict[str, list[str]]:
+    import xml.etree.ElementTree as ET
+
+    root = ET.fromstring(SNAPSHOT.read_bytes())
+    rows: dict[str, list[str]] = {}
+    for record in root.iter(IANA_NS + "record"):
+        name = record.findtext(IANA_NS + "name") or ""
+        refs = [
+            f"RFC {x.get('data')[3:]}"
+            for x in record.findall(IANA_NS + "xref")
+            if x.get("type") == "rfc" and (x.get("data") or "").startswith("rfc")
+        ]
+        rows[name.split(" ")[0].rstrip(".").lower()] = refs
+    return rows
+
+
+def test_list_matches_the_dated_iana_snapshot():
+    import hashlib
+
+    assert hashlib.sha256(SNAPSHOT.read_bytes()).hexdigest() == SNAPSHOT_SHA256
+    rows = _snapshot_rows()
+    # Names the registry lists outside .arpa: single labels and the example.* second-level trio.
+    outside = {n: r for n, r in rows.items() if not n.endswith("arpa")}
+    tlds = {n: r for n, r in outside.items() if "." not in n}
+    seconds = {n: r for n, r in outside.items() if "." in n}
+
+    assert set(tlds) == set(special_names.SPECIAL_USE_TLDS)
+    for name, refs in tlds.items():
+        assert special_names.SPECIAL_USE_TLDS[name] in refs, name
+    assert set(seconds) == set(special_names.RESERVED_DOCUMENT_NAMES)
+    # The registry cites RFC 6761 for these three; RFC 2606 is where the reservation began, and
+    # the table keeps that attribution (recorded in ROADMAP as a row to decide).
+    for refs in seconds.values():
+        assert refs == ["RFC 6761"]
