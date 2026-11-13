@@ -553,3 +553,190 @@ def test_query_rdap_force_refresh_bypasses_conditional_revalidation():
     )
 
     assert calls == [None, None]
+
+
+# RFC 9224 section 3 paragraph 5 (verbatim shape): entry1..entry3 list an https and an http base URL.
+RFC_SECTION_3_EXAMPLE = {
+    "version": "1.0",
+    "publication": "YYYY-MM-DDTHH:MM:SSZ",
+    "description": "Some text",
+    "services": [
+        [
+            ["entry1", "entry2", "entry3"],
+            [
+                "https://registry.example.com/myrdap/",
+                "http://registry.example.com/myrdap/",
+            ],
+        ],
+        [["entry4"], ["https://example.org/"]],
+    ],
+}
+
+# RFC 9224 section 4 paragraph 2: the xn--zckzah entry lists https then http.
+RFC_SECTION_4_EXAMPLE = {
+    "version": "1.0",
+    "publication": "2024-01-07T10:11:12Z",
+    "description": "Some text",
+    "services": [
+        [["net", "com"], ["https://registry.example.com/myrdap/"]],
+        [["org", "mytld"], ["https://example.org/"]],
+        [
+            ["xn--zckzah"],
+            [
+                "https://example.net/rdap/xn--zckzah/",
+                "http://example.net/rdap/xn--zckzah/",
+            ],
+        ],
+    ],
+}
+
+
+def test_rfc_examples_resolve_as_the_rfc_says():
+    # Section 4 paragraph 4: a.b.example.com matches the com entry.
+    assert (
+        rdap.resolve_domain_base(RFC_SECTION_4_EXAMPLE, "a.b.example.com")
+        == "https://registry.example.com/myrdap/"
+    )
+    assert rdap.resolve_domain_candidates(RFC_SECTION_4_EXAMPLE, "x.xn--zckzah") == [
+        "https://example.net/rdap/xn--zckzah/",
+        "http://example.net/rdap/xn--zckzah/",
+    ]
+    assert rdap.resolve_domain_base(RFC_SECTION_3_EXAMPLE, "x.entry2") == (
+        "https://registry.example.com/myrdap/"
+    )
+
+
+def test_bootstrap_prefers_https_whatever_the_array_order():
+    http_first = [
+        "http://rdap.example.test/",
+        "https://rdap.example.test/",
+    ]
+    domain = {"services": [[["test"], list(http_first)]]}
+    cidr = {"services": [[["192.0.2.0/24"], list(http_first)]]}
+    autnum = {"services": [[["64496-64500"], list(http_first)]]}
+    assert rdap.resolve_domain_base(domain, "a.test") == "https://rdap.example.test/"
+    assert rdap.resolve_cidr_base(cidr, "192.0.2.5/32") == "https://rdap.example.test/"
+    assert rdap.resolve_autnum_base(autnum, 64497) == "https://rdap.example.test/"
+    assert rdap.resolve_domain_candidates(domain, "a.test") == [
+        "https://rdap.example.test/",
+        "http://rdap.example.test/",
+    ]
+
+
+def test_equal_length_matches_are_equivalent_not_first_wins():
+    services = {
+        "services": [
+            [["test"], ["http://one.example/"]],
+            [["test"], ["https://two.example/"]],
+            [["other"], ["https://other.example/"]],
+        ]
+    }
+    # Section 4 paragraph 3: multiple longest matches are equivalent, so both are candidates
+    # and the https one leads although its entry comes second.
+    assert rdap.resolve_domain_candidates(services, "a.test") == [
+        "https://two.example/",
+        "http://one.example/",
+    ]
+    cidr = {
+        "services": [
+            [["192.0.2.0/24"], ["http://one.example/"]],
+            [["192.0.2.0/24"], ["https://two.example/"]],
+        ]
+    }
+    assert (
+        rdap.resolve_cidr_candidates(cidr, "192.0.2.1/32")[0] == "https://two.example/"
+    )
+    autnum = {
+        "services": [
+            [["64496-64500"], ["http://one.example/"]],
+            [["64496-64500"], ["https://two.example/"]],
+        ]
+    }
+    assert rdap.resolve_autnum_candidates(autnum, 64496)[0] == "https://two.example/"
+
+
+def test_a_longer_match_still_beats_an_https_url_on_a_shorter_one():
+    services = {
+        "services": [
+            [["com"], ["https://generic.example/"]],
+            [["example.com"], ["http://specific.example/"]],
+        ]
+    }
+    # Section 4 paragraph 5: the longest match applies; transport preference only orders one array.
+    assert rdap.resolve_domain_candidates(services, "www.example.com") == [
+        "http://specific.example/"
+    ]
+
+
+def test_http_only_entry_is_returned_last_not_dropped():
+    services = {"services": [[["test"], ["http://plain.example/"]]]}
+    assert rdap.resolve_domain_base(services, "a.test") == "http://plain.example/"
+
+
+def test_a_service_url_without_trailing_slash_is_rejected_and_recorded():
+    rejected: list = []
+    ordered = rdap.order_service_urls(
+        ["https://no-slash.example/rdap", "https://ok.example/rdap/"], rejected=rejected
+    )
+    assert ordered == ["https://ok.example/rdap/"]
+    assert rejected == [("https://no-slash.example/rdap", "does not end in /")]
+    services = {"services": [[["test"], ["https://no-slash.example/rdap"]]]}
+    assert rdap.resolve_domain_base(services, "a.test") is None
+
+
+def test_label_wise_match_not_substring():
+    # Section 4 paragraph 6: example.com does not match goodexample.com.
+    services = {"services": [[["goodexample.com"], ["https://good.example/"]]]}
+    assert rdap.resolve_domain_base(services, "example.com") is None
+
+
+def test_hostile_bootstrap_content_is_ignored_never_returned():
+    hostile = [
+        "file:///etc/passwd/",
+        "javascript:alert(1)//",
+        "ftp://x.example/",
+        "https://",
+        "https://bad host.example/",
+        "https://crlf.example/\r\nX: y/",
+        "",
+        None,
+        7,
+        ["https://nested.example/"],
+        "https://good.example/",
+    ]
+    rejected: list = []
+    assert rdap.order_service_urls(hostile, rejected=rejected) == [
+        "https://good.example/"
+    ]
+    assert len(rejected) == len(hostile) - 1
+    assert rdap.order_service_urls("https://not-a-list.example/") == []
+    assert rdap.order_service_urls(None) == []
+
+
+def test_malformed_services_documents_resolve_to_nothing():
+    for services in (
+        {},
+        {"services": None},
+        {"services": "nope"},
+        {"services": []},
+        {"services": [None, 5, "x", [], [["test"]], [["test"], "https://x.example/"]]},
+        {"services": [[["test"], []]]},
+        {"services": [[[None, 5], ["https://x.example/"]]]},
+        [],
+        None,
+    ):
+        assert rdap.resolve_domain_base(services, "a.test") is None
+        assert rdap.resolve_domain_candidates(services, "a.test") == []
+        assert rdap.resolve_autnum_base(services, 1) is None
+        assert rdap.resolve_cidr_base(services, "192.0.2.0/24") is None
+
+
+def test_cidr_family_mismatch_and_bad_prefixes_are_skipped():
+    services = {
+        "services": [
+            [["2001:db8::/32", "not-a-prefix"], ["https://v6.example/"]],
+            [["192.0.2.0/24"], ["https://v4.example/"]],
+        ]
+    }
+    assert rdap.resolve_cidr_base(services, "192.0.2.1/32") == "https://v4.example/"
+    assert rdap.resolve_cidr_base(services, "2001:db8::1/128") == "https://v6.example/"

@@ -49,33 +49,53 @@ Legend: `[ok]` implemented and pinned by a named test -- `[part]` partial, with 
 | `rwhois.guardian` | RFC 2167 section 2.3.6 (password scheme only; missing: other schemes and the area-wide guardian) | `[part]` | `tests/test_register.py::test_the_guardians_own_password_satisfies_it` | M2 |
 | `rwhois.registration-deferred` | RFC 2167 section 3.3.9 | `[ok]` | `tests/test_register.py::test_registration_can_be_deferred_while_queries_keep_working` | M2 |
 | `rwhois.invalid-class` | RFC 2167 section 4 | `[ok]` | `tests/test_server_client.py::test_a_query_naming_an_unknown_class_is_refused_as_invalid_class` | M2 |
-| `rwhois.forward-notify-xfer` | RFC 2167 section 3.3 | `[ ]` | `tests/test_server_extra.py::test_forward_notify_xfer` (to be written) | M3 |
+| `rwhois.forward` | RFC 2167 section 3.3 (the `-forward` directive) | `[ ]` | `tests/test_server_extra.py::test_forward` (to be written) | M3 |
+| `rwhois.notify` | RFC 2167 section 3.3 (the `-notify` directive) | `[ ]` | `tests/test_server_extra.py::test_notify` (to be written) | M3 |
+| `rwhois.xfer` | RFC 2167 section 3.3 (the `-xfer` directive) | `[ ]` | `tests/test_server_extra.py::test_xfer` (to be written) | M3 |
 | `rwhois.live-transcript` | RFC 2167 (no public RWhois server remains to record from; the corpus is synthesized from Appendix B) | `[no]` | `tests/test_rwhois_corpus.py` | - |
 | `whois.parse_fields` | RFC 3912 | `[ok]` | `tests/test_experimental_whois.py::test_parse_whois_fields` | M4 |
 | `whois.referral-following` | RFC 3912 | `[ok]` | `tests/test_experimental_whois.py::test_lookup_whois_follow_referrals_and_caches` | M4 |
 | `whois.registry-adapters` | RFC 3912 (registry profiles are not specified by it; only ARIN and RIPE are pinned) | `[part]` | `tests/test_whois_adapters.py::test_detect_whois_profiles` | M4 |
-| `rdap.bootstrap` | RFC 9224 | `[ok]` | `tests/test_experimental_rdap.py::test_resolve_domain_base_longest_match` | M5 |
+| `rdap.bootstrap` | RFC 9224 section 4 (label-wise longest match) | `[ok]` | `tests/test_experimental_rdap.py::test_resolve_domain_base_longest_match` | M5 |
+| `rdap.bootstrap-prefer-https` | RFC 9224 section 3 paragraphs 3, 10, 11 and section 4 paragraph 3: the arrays are unordered, https is preferred and tried first, a base URL ends in "/", equally long matches are equivalent. Applies to domain, address block and AS number. | `[ok]` | `tests/test_experimental_rdap.py::test_bootstrap_prefers_https_whatever_the_array_order` | M5 |
+| `rdap.bootstrap-fallback` | RFC 9224 section 3 paragraph 10 (try the https base first; `resolve_*_candidates` already return the ordered list, but `lookup_rdap` still queries only the first) | `[ ]` | `tests/test_experimental_rdap.py::test_lookup_falls_back_to_the_next_base_on_a_transport_failure` (to be written) | M5 |
+| `rdap.bootstrap-root-entry` | RFC 9224 section 4 paragraph 7 (the root of the name space is the entry with an empty label, which `_longest_domain_match` does not match) | `[ ]` | `tests/test_experimental_rdap.py::test_root_entry_matches_every_domain` (to be written) | M5 |
 | `rdap.normalize` | RFC 9083 | `[ok]` | `tests/test_experimental_rdap.py::test_normalize_rdap` | M5 |
 | `rdap.error-body` | RFC 9083 section 6 | `[ok]` | `tests/test_rdap_http.py::test_error_details_reads_full_section_6_body` | M5 |
 | `rdap.link-header` | RFC 8288 | `[ok]` | `tests/test_rdap_http.py::test_parse_link_header_two_targets_in_one_value` | M5 |
 | `rdap.partial-response` | RFC 8982 | `[ok]` | `tests/test_rdap_extensions.py::test_subsetting_metadata_normalizes_the_field_sets` | M5 |
 | `rdap.redacted-fields` | RFC 9537 | `[ok]` | `tests/test_rdap_extensions.py::test_redacted_defaults_and_registered_name` | M5 |
-| `rdap.sort-paging` | RFC 8977 | `[ ]` | `tests/test_experimental_rdap.py::test_sort_and_paging` (to be written) | M6 |
-| `rdap.object-tagging` | RFC 8521 | `[ ]` | `tests/test_experimental_rdap.py::test_object_tagging` (to be written) | M6 |
+| `rdap.sort` | RFC 8977 (sorting) | `[ ]` | `tests/test_experimental_rdap.py::test_sort` (to be written) | M6 |
+| `rdap.paging` | RFC 8977 (paging, with the cursor) | `[ ]` | `tests/test_experimental_rdap.py::test_paging` (to be written) | M6 |
+| `rdap.object-tagging` | RFC 8521 with errata 5896 (the tag registry is based on, not identical to, the RFC 7484 structure, and has an extra contact field) and 6310 (the conformance value is `rdap_objectTag`, not `rdap_objectTag_level_0`) | `[ ]` | `tests/test_experimental_rdap.py::test_object_tagging` (to be written) | M6 |
 | `rdap.geofeed` | RFC 9877 | `[ ]` | `tests/test_rdap_extensions.py::test_geofeed` (to be written) | M6 |
-| `rdap.rir-and-reverse-search` | RFC 9910, RFC 9536 | `[ ]` | `tests/test_experimental_rdap.py::test_search_extensions` (to be written) | M6 |
+| `rdap.rir-search` | RFC 9910 (held erratum 8801, section 3.2: autnum relation search depends on server policy) | `[ ]` | `tests/test_experimental_rdap.py::test_rir_search` (to be written) | M6 |
+| `rdap.reverse-search` | RFC 9536 | `[ ]` | `tests/test_experimental_rdap.py::test_reverse_search` (to be written) | M6 |
+| `rdap.dns-ttl` | RFC 10037 (RDAP extension for DNS TTL values, Proposed Standard, 2026-08; a normalizer extension like RFC 8982 and RFC 9537) | `[ ]` | `tests/test_rdap_extensions.py::test_dns_ttl` (to be written) | M6 |
+| `rdap.epp-status-mapping` | RFC 8056 (the model normalizes statuses without citing the EPP to RDAP mapping) | `[ ]` | `tests/test_model.py::test_epp_status_mapping` (to be written) | M6 |
+| `rdap.icann-vcard` | RFC 8605 (registrar abuse contact properties; the registrar-contact extraction should cite it) | `[ ]` | `tests/test_model.py::test_icann_vcard_extensions` (to be written) | M6 |
+| `rdap.query-paths` | RFC 9082: only the domain, ip and autnum paths exist; entity, nameserver and search paths are missing, and an IDN query must be an A-label (RFC 9082 and RFC 9224 section 3 paragraph 13) | `[ ]` | `tests/test_rdap_http.py::test_query_paths_per_object_class` (to be written) | M6 |
+| `rdap.rate-limit-honor` | RFC 7480 section 5.5 (a client that receives 429 SHOULD decrease its query rate and honor Retry-After; `retry_statuses` includes 429 but nothing in `src` reads Retry-After). Retry-After syntax is RFC 9110: read it through rfclib before citing. | `[ ]` | `tests/test_rdap_http.py::test_429_retry_after_is_honored_and_capped` (to be written) | M7 |
+| `rdap.redirect-policy` | RFC 7480 section 5.2 (301, 302, 303 and 307 with a complete Location) and RFC 7481 section 3.6 paragraph 3 (redirection hints must not be modified in transit; the default `urlopen` handler follows an https to http redirect with no policy) | `[ ]` | `tests/test_rdap_http.py::test_redirect_to_http_from_https_is_refused_and_recorded` (to be written) | M7 |
 | `rdap.federated-auth` | RFC 9560 | `[ ]` | `tests/test_experimental_rdap.py::test_federated_auth` (to be written) | M6 |
 | `special_names.special_use_reason()` | RFC 2606, RFC 6761 | `[ok]` | `tests/test_special_names.py::test_special_use_names_are_recognised` | M7 |
+| `special_names.registry-snapshot` | the IANA special-use domain names registry, which the list is taken from; a dated snapshot test would catch drift | `[ ]` | `tests/test_special_names.py::test_list_matches_the_dated_iana_snapshot` (to be written) | M7 |
 | `cache.make_cache()` | design | `[ok]` | `tests/test_cache.py::test_make_cache_backends` | M7 |
 | `retry.with_retries()` | design | `[ok]` | `tests/test_retry.py::test_with_retries_returns_success_and_sleeps` | M7 |
 | `circuitbreaker.run_with_circuit()` | design | `[ok]` | `tests/test_circuitbreaker.py::test_registry_and_run_with_circuit_block_open_endpoint` | M7 |
 | `ratelimit.token-bucket` | design | `[ok]` | `tests/test_ratelimit.py::test_token_bucket_acquire_and_refill` | M7 |
 | `lookup.unified` | design (one normalized record over RWhois, WHOIS and RDAP) | `[ok]` | `tests/test_experimental_lookup.py::test_lookup_rdap_and_whois_normalizes_rdap` | M8 |
 | `lookup.batch` | design | `[ok]` | `tests/test_batch.py::test_batch_returns_items_in_input_order_while_on_result_sees_completion_order` | M8 |
+| `lookup.unreduced-hosts` | design: a registry knows registered names, not hosts, so a "not found" for a name of three or more labels that nobody reduced to its registrable domain is `unreduced`, never `empty`; only for public registries (a private RWhois tree or a chosen RDAP base can hold any name); `--assume-registrable` and `assume_registrable=True` restore the plain miss | `[ok]` | `tests/test_bulk_unreduced.py::test_unreduced_subdomains_are_reported_not_empty` | M8 |
+| `lookup.rdap-status-handling` | RFC 9083 section 6 error bodies and RFC 7480 section 5.3 negative answers: a 404 body is an answer with no record (it used to be normalized into an empty record and read as `ok`), and any other non-200 status is an error (a 503 used to read as `empty`) | `[ok]` | `tests/test_bulk_unreduced.py::test_a_404_body_is_not_normalized_into_a_record` | M8 |
+| `inventory.hosts-adapter` | design: consumes `pkgtrust.hosts/1`, writes `registrata.facts/1`. Built: given, ip and unreduced paths, one query per resource, sorted deterministic output, the `psl` path through an injected `reduce`, `registrata inventory`. Missing: a vendored public suffix list (`hosts.registrable-domain`), a measured live run, and a recorded home for the facts schema. | `[part]` | `tests/test_inventory.py::test_unreduced_subdomains_are_reported_not_queried` | M8 |
+| `hosts.registrable-domain` | the public suffix list (not an RFC; owner decision D1, recommended home here) and RFC 5890 (A-labels): a dated, hash-recorded `src/registrata/data/public_suffix_list.dat`, never fetched at runtime, with the PSL project's published test vectors | `[ ]` | `tests/test_registrable.py::test_psl_algorithm_vectors` (to be written) | M8 |
 | `gateway.tls` | design | `[ok]` | `tests/test_gateway.py::test_gateway_tls_wraps_listening_socket` | M8 |
 | `cache.redis` | design | `[ ]` | `tests/test_cache.py::test_redis_cache` (to be written) | M9 |
-| `net.proxy-and-pooling` | design | `[ ]` | `tests/test_rdap_http.py::test_proxy_and_pooling` (to be written) | M9 |
+| `net.proxy` | design | `[ ]` | `tests/test_rdap_http.py::test_proxy` (to be written) | M9 |
+| `net.pooling` | design | `[ ]` | `tests/test_rdap_http.py::test_connection_pooling` (to be written) | M9 |
 | `obs.opentelemetry` | design | `[ ]` | `tests/test_observability.py::test_opentelemetry_hooks` (to be written) | M9 |
+| `audit.mutation-check-ok-rows` | design: the gate checks that a named test exists, not that it would fail; change one constant behind five `[ok]` rows (`cache.make_cache`, `retry.with_retries` and similar design rows first) and expect the named test to fail | `[ ]` | `tests/test_roadmap_rows.py::test_ok_rows_fail_under_mutation` (to be written) | M7 |
 | `rwhois.replication-helpers` | RFC 2167 section 3.3.14 | `[ ]` | `tests/test_server_extra.py::test_replication_helpers` (to be written) | M9 |
 
 Section numbers marked above were carried over from this project's `docs/spec.md` and
@@ -88,7 +108,7 @@ against the publisher record through rfclib on 2026-11-09.
 - M2 RWhois server: registration, privacy, guardians, conformance checking and referral resolution
 - M3 RWhois directives still stubbed: forward, notify, xfer
 - M4 Classic WHOIS (RFC 3912) client, referral following and registry adapters
-- M5 RDAP core: bootstrap, normalization, errors, links and the shipped extensions
+- M5 RDAP core: bootstrap (https preferred), normalization, errors, links and the shipped extensions. Consumer-driven RDAP rows (M5, M7, M8) come before M3 and M9: RWhois has no consumer in the portfolio and no public RWhois server remains
 - M6 RDAP extensions not yet implemented
 - M7 Production client behaviour: special-use refusal, caching, retry, breaker and rate limit
 - M8 Unified lookup, bulk runner and the local gateway

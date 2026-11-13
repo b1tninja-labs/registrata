@@ -623,6 +623,49 @@ def _usage_problem(result) -> str | None:
     return first
 
 
+def _cmd_inventory(args: argparse.Namespace) -> int:
+    from .experimental.inventory import InventoryError, describe_input, run_inventory
+
+    try:
+        if args.source == "-":
+            doc = json.load(sys.stdin)
+        else:
+            doc = json.loads(pathlib.Path(args.source).read_text(encoding="utf-8"))
+        counts = describe_input(doc)
+    except (OSError, ValueError) as exc:  # InventoryError is a ValueError
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    sources = (
+        [s.strip() for s in args.sources.split(",") if s.strip()]
+        if args.sources
+        else None
+    )
+    try:
+        facts = list(
+            run_inventory(
+                doc,
+                concurrency=args.concurrency,
+                sources=sources,
+                timeout=args.timeout,
+            )
+        )
+    except InventoryError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    if args.jsonl:
+        for fact in facts:
+            print(json.dumps(fact, sort_keys=True))
+    else:
+        _print_json(facts)
+    unreduced = sum(1 for fact in facts if fact["status"] == "unreduced")
+    print(
+        f"inventory: hosts={counts['hosts']} unreduced={unreduced} "
+        f"aliases_ignored={counts['aliases']} rejected_ignored={counts['rejected']}",
+        file=sys.stderr,
+    )
+    return 0
+
+
 def _cmd_bulk(args: argparse.Namespace) -> int:
     from .experimental.batch import batch_lookup
 
@@ -693,6 +736,7 @@ def _cmd_bulk(args: argparse.Namespace) -> int:
             getattr(args, "rdap_revalidation_ttl", 7 * 24 * 60 * 60) or 0.0
         ),
         skip_reserved=not bool(getattr(args, "query_reserved", False)),
+        assume_registrable=bool(getattr(args, "assume_registrable", False)),
     )
 
     counts = result.counts()
@@ -715,6 +759,7 @@ def _cmd_bulk(args: argparse.Namespace) -> int:
                 "ok",
                 "partial",
                 "empty",
+                "unreduced",
                 "reserved",
                 "blocked",
                 "error",
@@ -1442,6 +1487,15 @@ def build_parser() -> argparse.ArgumentParser:
     )
     _add_query_reserved_arg(bulk)
     bulk.add_argument(
+        "--assume-registrable",
+        action="store_true",
+        help=(
+            "say every domain in the file is already a registered name; without it, a "
+            "name of three or more labels that a registry reports as not found is "
+            "'unreduced' (the registry knows registered names only), never 'empty'"
+        ),
+    )
+    bulk.add_argument(
         "--concurrency",
         type=int,
         default=4,
@@ -1501,6 +1555,26 @@ def build_parser() -> argparse.ArgumentParser:
     _add_timeout_arg(bulk)
     _add_safety_args(bulk)
     bulk.set_defaults(func=_cmd_bulk)
+
+    inventory = sub.add_parser(
+        "inventory",
+        help=(
+            "experimental: registration facts (registrata.facts/1) for a "
+            "pkgtrust.hosts/1 host inventory (use - for stdin)"
+        ),
+    )
+    inventory.add_argument(
+        "source", help="pkgtrust.hosts/1 JSON file, or - to read stdin"
+    )
+    inventory.add_argument(
+        "--sources", default="rdap", help="comma-separated: rdap,whois (default rdap)"
+    )
+    inventory.add_argument("--concurrency", type=int, default=4)
+    inventory.add_argument(
+        "--jsonl", action="store_true", help="one fact per line instead of a JSON array"
+    )
+    _add_timeout_arg(inventory)
+    inventory.set_defaults(func=_cmd_inventory)
 
     gateway = sub.add_parser(
         "gateway", help="run an experimental local HTTP gateway/bridge"

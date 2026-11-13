@@ -554,69 +554,165 @@ def _longest_domain_match(domain: str, names: list[str]) -> int:
     return best
 
 
-def resolve_domain_base(services: dict[str, Any], domain: str) -> str | None:
-    best_len = 0
-    best_url: str | None = None
-    for entry in services.get("services", []):
-        names = entry[0] if len(entry) > 0 else []
-        urls = entry[1] if len(entry) > 1 else []
-        if not urls:
+def _service_entries(services: Any) -> list[tuple[list[Any], list[Any]]]:
+    """The (Entry Array, Service URL Array) pairs of a bootstrap document, tolerating junk.
+
+    RFC 9224 section 3 says unrecognised content MUST be ignored, so an element that is not a
+    two-element array of arrays is skipped rather than raised on. Only the order of the pairs
+    is kept; nothing in either array is ordered (section 3 paragraph 3).
+    """
+    items = services.get("services") if isinstance(services, dict) else None
+    pairs: list[tuple[list[Any], list[Any]]] = []
+    if not isinstance(items, list):
+        return pairs
+    for entry in items:
+        if not isinstance(entry, (list, tuple)) or len(entry) < 2:
             continue
-        length = _longest_domain_match(domain, names)
+        names, urls = entry[0], entry[1]
+        if isinstance(names, list) and isinstance(urls, list) and urls:
+            pairs.append((names, urls))
+    return pairs
+
+
+def order_service_urls(
+    urls: Any, *, rejected: list[tuple[Any, str]] | None = None
+) -> list[str]:
+    """Order one Service URL Array for use: https first, then http, each in array order.
+
+    RFC 9224 section 3 paragraph 3 says the elements are not ordered, and paragraph 10 says the
+    secure versions SHOULD be preferred and tried first (RFC 7258). Paragraph 11 says a base URL
+    MUST end in "/". A value that is not a string, whose scheme is neither https nor http, that has
+    no host, that contains whitespace or control characters, or that does not end in "/" is never
+    returned and never repaired. When ``rejected`` is a list, each dropped value is appended to it
+    with the reason.
+    """
+    secure: list[str] = []
+    plain: list[str] = []
+    if not isinstance(urls, (list, tuple)):
+        return []
+    for value in urls:
+        reason = _base_url_problem(value)
+        if reason is not None:
+            if rejected is not None:
+                rejected.append((value, reason))
+            continue
+        (secure if value.lower().startswith("https://") else plain).append(value)
+    return secure + plain
+
+
+def _base_url_problem(value: Any) -> str | None:
+    if not isinstance(value, str):
+        return "not a string"
+    if any(ch.isspace() or ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value):
+        return "contains whitespace or a control character"
+    parsed = urlparse(value)
+    if parsed.scheme.lower() not in ("https", "http"):
+        return "scheme is neither https nor http"
+    if not parsed.netloc:
+        return "no host"
+    if not value.endswith("/"):
+        return "does not end in /"
+    return None
+
+
+def _ordered_candidates(urls_in_best_entries: list[list[Any]]) -> list[str]:
+    """Merge the Service URL Arrays of equivalent entries: https first, stable, no repeats."""
+    merged = order_service_urls([url for urls in urls_in_best_entries for url in urls])
+    return list(dict.fromkeys(merged))
+
+
+def resolve_domain_candidates(services: dict[str, Any], domain: str) -> list[str]:
+    """All usable base URLs for a domain, https first (RFC 9224 section 3 and section 4).
+
+    The match is label-wise and longest (section 4 paragraph 3). Entries that match equally long
+    are equivalent, so their URLs are all returned; array position breaks no tie.
+    """
+    best_len = 0
+    best: list[list[Any]] = []
+    for names, urls in _service_entries(services):
+        length = _longest_domain_match(domain, [n for n in names if isinstance(n, str)])
         if length > best_len:
             best_len = length
-            best_url = urls[0]
-    return best_url
+            best = [urls]
+        elif length == best_len and length > 0:
+            best.append(urls)
+    return _ordered_candidates(best)
 
 
-def resolve_cidr_base(services: dict[str, Any], cidr: str) -> str | None:
+def resolve_domain_base(services: dict[str, Any], domain: str) -> str | None:
+    """The first base URL of :func:`resolve_domain_candidates`: https if any entry has one."""
+    candidates = resolve_domain_candidates(services, domain)
+    return candidates[0] if candidates else None
+
+
+def resolve_cidr_candidates(services: dict[str, Any], cidr: str) -> list[str]:
+    """All usable base URLs for an address block, https first (RFC 9224 section 4.1 style match).
+
+    The longest containing prefix wins; equally long matches are equivalent.
+    """
     try:
         target = ipaddress.ip_network(cidr, strict=False)
     except ValueError as exc:
         raise ValueError(str(exc)) from exc
     best_len: int | None = None
-    best_url: str | None = None
-    for entry in services.get("services", []):
-        prefixes = entry[0] if len(entry) > 0 else []
-        urls = entry[1] if len(entry) > 1 else []
-        if not urls:
-            continue
+    best: list[list[Any]] = []
+    for prefixes, urls in _service_entries(services):
+        entry_len: int | None = None
         for prefix in prefixes:
             try:
                 network = ipaddress.ip_network(str(prefix), strict=False)
             except ValueError:
                 continue
-            if target.version != network.version:
+            if target.version != network.version or not target.subnet_of(network):
                 continue
-            if target.subnet_of(network):
-                if best_len is None or network.prefixlen > best_len:
-                    best_len = network.prefixlen
-                    best_url = urls[0]
-    return best_url
+            if entry_len is None or network.prefixlen > entry_len:
+                entry_len = network.prefixlen
+        if entry_len is None:
+            continue
+        if best_len is None or entry_len > best_len:
+            best_len = entry_len
+            best = [urls]
+        elif entry_len == best_len:
+            best.append(urls)
+    return _ordered_candidates(best)
 
 
-def resolve_autnum_base(services: dict[str, Any], autnum: int) -> str | None:
+def resolve_cidr_base(services: dict[str, Any], cidr: str) -> str | None:
+    """The first base URL of :func:`resolve_cidr_candidates`: https if any entry has one."""
+    candidates = resolve_cidr_candidates(services, cidr)
+    return candidates[0] if candidates else None
+
+
+def resolve_autnum_candidates(services: dict[str, Any], autnum: int) -> list[str]:
+    """All usable base URLs for an AS number, https first; the narrowest range wins."""
     target = int(autnum)
     best_len: int | None = None
-    best_url: str | None = None
-    for entry in services.get("services", []):
-        ranges = entry[0] if len(entry) > 0 else []
-        urls = entry[1] if len(entry) > 1 else []
-        if not urls:
-            continue
+    best: list[list[Any]] = []
+    for ranges, urls in _service_entries(services):
+        entry_len: int | None = None
         for as_range in ranges:
             try:
                 parts = str(as_range).split("-", 1)
                 low = int(parts[0])
                 high = int(parts[1]) if len(parts) > 1 else low
-            except Exception:
+            except ValueError:
                 continue
-            if low <= target <= high:
-                length = high - low
-                if best_len is None or length < best_len:
-                    best_len = length
-                    best_url = urls[0]
-    return best_url
+            if low <= target <= high and (entry_len is None or high - low < entry_len):
+                entry_len = high - low
+        if entry_len is None:
+            continue
+        if best_len is None or entry_len < best_len:
+            best_len = entry_len
+            best = [urls]
+        elif entry_len == best_len:
+            best.append(urls)
+    return _ordered_candidates(best)
+
+
+def resolve_autnum_base(services: dict[str, Any], autnum: int) -> str | None:
+    """The first base URL of :func:`resolve_autnum_candidates`: https if any entry has one."""
+    candidates = resolve_autnum_candidates(services, autnum)
+    return candidates[0] if candidates else None
 
 
 def normalize_rdap(
@@ -1150,7 +1246,11 @@ __all__ = [
     "query_rdap",
     "rdap_error_details",
     "rdap_header_links",
+    "order_service_urls",
     "resolve_autnum_base",
+    "resolve_autnum_candidates",
     "resolve_cidr_base",
+    "resolve_cidr_candidates",
     "resolve_domain_base",
+    "resolve_domain_candidates",
 ]

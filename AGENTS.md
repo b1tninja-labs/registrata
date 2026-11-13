@@ -36,7 +36,9 @@ live-fixture suite against real registries.
 
 - A matrix row reads `[ok]` only when a named test would fail if the behaviour regressed. Update the row in
   the commit that changes the behaviour.
-- The package has no runtime dependencies. Keep it that way.
+- The package has no runtime dependencies. Keep it that way. Workspace rule (2026-11-13): standard library
+  only, except that the `cryptography` package may supply cryptographic primitives; every wire format and
+  parser is written here.
 - Python 3.12 or newer, `from __future__ import annotations`, `X | None`, and `datetime.UTC`.
 - Commit messages carry no AI attribution trailer.
 - Write scratch output outside the repository.

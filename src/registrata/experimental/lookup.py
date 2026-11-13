@@ -49,6 +49,12 @@ class LookupResult:
     #: was asked. Neither a failure nor a miss: by construction there was nothing
     #: to find, and no endpoint spent quota on it.
     unqueryable: str | None = None
+    #: Set when a domain lookup answered with nothing, the name has three or more labels, and the
+    #: caller did not say it is a registered name. A registry holds registered names only, so for
+    #: ``cdn.example.org`` its "not found" says nothing about whether anything exists: the name was
+    #: never reduced to its registrable domain. That is neither a miss nor a fault. Reducing needs
+    #: the public suffix list, which this package does not own yet, so it never guesses.
+    unreduced: bool = False
 
     @property
     def ok(self) -> bool:
@@ -115,6 +121,7 @@ class LookupResult:
             "sources": self.sources,
             "ok": self.ok,
             "unqueryable": self.unqueryable,
+            "unreduced": self.unreduced,
             "errors": [
                 {"source": item.source, "message": item.message, "kind": item.kind}
                 for item in self.errors
@@ -291,7 +298,14 @@ def lookup(
     rdap_revalidation_ttl: float = 7 * 24 * 60 * 60,
     rdap_field_set: str | None = None,
     skip_reserved: bool = True,
+    assume_registrable: bool = False,
 ) -> LookupResult:
+    """Query the requested sources for one resource and normalize what they return.
+
+    ``assume_registrable`` says the caller already reduced a domain to its registered name, so a
+    "not found" for it is a real miss. Without it, an empty answer for a name of three or more
+    labels sets :attr:`LookupResult.unreduced` instead of reading as "nothing is registered".
+    """
     requested = sources or ["rdap", "whois"]
     result = LookupResult(
         resource=resource,
@@ -369,6 +383,13 @@ def lookup(
             else:
                 if item.error:
                     result.errors.append(LookupErrorItem("rdap", item.error))
+                elif item.status is not None and item.status not in (200, 404):
+                    # 404 is the registry's authoritative "no such object". Any other status that
+                    # is not a success -- 400, 403, 429, 5xx, an unfollowed redirect -- is a failed
+                    # query, and storing it as an answer made a refusal read as "empty".
+                    result.errors.append(
+                        LookupErrorItem("rdap", f"HTTP {item.status} from {item.url}")
+                    )
                 else:
                     result.results["rdap"] = item
 
@@ -460,7 +481,13 @@ def lookup(
                     # empty one -- the same confusion batch's status vocabulary exists to prevent.
                     result.results["rwhois"] = item
 
-    if "rdap" in result.results and result.results["rdap"].data:
+    # An error body (RFC 9083 section 6) is not a registration object, so a 404 is answered
+    # ("rdap" in results) but contributes no record.
+    if (
+        "rdap" in result.results
+        and result.results["rdap"].data
+        and result.results["rdap"].status == 200
+    ):
         rdap_record = rdap.normalize_rdap(result.results["rdap"].data)
         result.records.append(rdap_record)
         result.normalized = rdap_record.as_dict()
@@ -480,6 +507,20 @@ def lookup(
             if not result.normalized:
                 result.normalized = rwhois_record.as_dict()
 
+    if (
+        result.kind == "domain"
+        and not assume_registrable
+        # Only a public registry holds registered names alone. A private RWhois tree or a chosen
+        # RDAP base can hold any name, so its "not found" is a real miss.
+        and _all_sources_public(
+            requested, rdap_base_url=rdap_base_url, whois_server=whois_server
+        )
+        and result.results
+        and not result.records
+        and len([label for label in resource.strip().rstrip(".").split(".") if label])
+        >= 3
+    ):
+        result.unreduced = True
     return result
 
 

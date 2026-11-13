@@ -88,6 +88,11 @@ class BatchItem:
         # among the hits of a sweep. Sources with no records attribute at all are left alone.
         records = getattr(self.result, "records", None)
         if records is not None and not records:
+            # A registry that is asked about ``cdn.example.org`` knows only registered names, so
+            # its "not found" proves nothing about a name that was never reduced to its registrable
+            # domain. Reporting that as "empty" reads as "nothing is registered".
+            if getattr(self.result, "unreduced", False):
+                return "unreduced"
             return "empty"
         # "ok" plus a source error means at least one source answered and at
         # least one complained -- typically one registry down while another
@@ -140,6 +145,7 @@ class BatchResult:
             "ok": 0,
             "partial": 0,
             "empty": 0,
+            "unreduced": 0,
             "reserved": 0,
             "blocked": 0,
             "error": 0,
@@ -277,6 +283,7 @@ def batch_lookup(
     conditional_rdap: bool = True,
     rdap_revalidation_ttl: float = 7 * 24 * 60 * 60,
     skip_reserved: bool = True,
+    assume_registrable: bool = False,
 ) -> BatchResult:
     """Look up many resources with bounded concurrency and shared safety state.
 
@@ -357,6 +364,9 @@ def batch_lookup(
         "conditional_rdap": conditional_rdap,
         "rdap_revalidation_ttl": rdap_revalidation_ttl,
     }
+    if assume_registrable:
+        # Only forwarded when set, for the same reason as the field set below.
+        lookup_options["assume_registrable"] = True
     if rdap_field_set:
         # Only forwarded when asked for, so an injected ``lookup_fn`` that predates
         # the RFC 8982 parameter keeps working.

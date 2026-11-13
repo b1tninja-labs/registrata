@@ -253,6 +253,7 @@ Status per resource:
 | `ok` | a source answered and something was found, and no source reported an error |
 | `partial` | a source answered with data and at least one source reported an error — typically one registry had data and another failed, and calling that a clean success would hide it |
 | `empty` | a source answered that there is nothing to return — the lookup worked and found nothing |
+| `unreduced` | a public registry answered that it has nothing, but the name has three or more labels and nobody reduced it to its registrable domain. A registry knows registered names, not hosts, so for `cdn.example.org` its "not found" says nothing about whether anything exists. Never `empty`. Pass `--assume-registrable` (`assume_registrable=True`) when every name is already a registered name. Reduction needs the public suffix list, which this package does not own yet (`hosts.registrable-domain` in ROADMAP.md), so it never guesses |
 | `reserved` | the name cannot be registered by anyone (RFC 6761 special use, e.g. `example.com`), so nothing was asked. Registries *do* answer these — with a plausible fixture object — which is why reporting one as `ok` is the thing to prevent; neither a miss nor a fault, and no quota spent |
 | `blocked` | no source answered and a source reported an open circuit: the endpoint refused service, which is deliberately not reported as "no such object" |
 | `error` | nothing was found because asking failed: `lookup()` raised, or every source reported an error. An endpoint nobody can reach reads as `error`, never as `empty` |

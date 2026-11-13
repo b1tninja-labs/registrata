@@ -342,6 +342,12 @@ A batch sends real traffic to registries, so the politeness knobs matter:
   overrun `--deadline` by up to one lookup and whatever never started comes back
   `skipped`. Ctrl-C likewise ends the run and still returns what completed.
 
+`registrata inventory HOSTS.json` takes a `pkgtrust.hosts/1` document and writes one
+fact per host (schema described in `registrata.experimental.inventory`) (`--jsonl` for one per line): registrar, registration, expiry and
+last-changed dates with the source strings, name servers, statuses, `delegation_signed`, the holder of an
+IP block, and `redacted`. A host is queried through its `registrable_domain` when pkgtrust supplied one,
+through the IP path when it is an IP literal, and otherwise not at all: its fact says `unreduced`.
+
 The one-line `bulk: total=... ok=... partial=...` summary and any
 `bulk: stopped early: <reason>` note go to stderr, so stdout stays parseable. Exit
 code is `1` when at least one resource ended `error` or `blocked`, and `2` when the
