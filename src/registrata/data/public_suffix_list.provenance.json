@@ -1,0 +1,14 @@
+{
+  "file": "public_suffix_list.dat",
+  "source": "https://publicsuffix.org/list/public_suffix_list.dat",
+  "fetched": "2026-11-13",
+  "list_version": "2026-11-12_19-44-12_UTC",
+  "list_commit": "aa004f90b4cbe1c54ea96375622eca83d76059f0",
+  "sha256": "b3f2d087e147f5fb4226710acb180d4f2361a281473e234d61005e46afdc8891",
+  "size": 339575,
+  "licence": "MPL-2.0",
+  "licence_file": "LICENSE-MPL-2.0.txt",
+  "licence_source": "https://raw.githubusercontent.com/publicsuffix/list/master/LICENSE",
+  "licence_sha256": "66a3107d5ad6a058aab753eaac2047ccb2ed0e39465dd0fe5844da3e300d5172",
+  "notes": "The list file's own header states the MPL 2.0 and says to pull it only from publicsuffix.org. Never fetched at runtime; refresh with tools/refresh_psl.py and review the diff."
+}

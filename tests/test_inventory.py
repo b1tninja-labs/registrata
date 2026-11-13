@@ -313,7 +313,7 @@ def test_cli_inventory_reports_unreduced_hosts_without_a_network(
     )
     path = tmp_path / "hosts.json"
     path.write_text(json.dumps(hosts_doc(row("cdn.example.org"))), encoding="utf-8")
-    assert main(["inventory", str(path), "--jsonl"]) == 0
+    assert main(["inventory", str(path), "--jsonl", "--no-psl"]) == 0
     captured = capsys.readouterr()
     fact = json.loads(captured.out)
     assert (fact["host"], fact["reduction"], fact["status"]) == (

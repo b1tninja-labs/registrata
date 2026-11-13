@@ -640,10 +640,18 @@ def _cmd_inventory(args: argparse.Namespace) -> int:
         if args.sources
         else None
     )
+    reduce = None
+    if not getattr(args, "no_psl", False):
+        from .registrable import reduce_host
+
+        reduce = (
+            reduce_host  # hosts.registrable-domain: the vendored public suffix list
+        )
     try:
         facts = list(
             run_inventory(
                 doc,
+                reduce=reduce,
                 concurrency=args.concurrency,
                 sources=sources,
                 timeout=args.timeout,
@@ -1570,6 +1578,14 @@ def build_parser() -> argparse.ArgumentParser:
         "--sources", default="rdap", help="comma-separated: rdap,whois (default rdap)"
     )
     inventory.add_argument("--concurrency", type=int, default=4)
+    inventory.add_argument(
+        "--no-psl",
+        action="store_true",
+        help=(
+            "do not reduce hosts with the vendored public suffix list: a host pkgtrust did not "
+            "reduce is reported 'unreduced' and not queried"
+        ),
+    )
     inventory.add_argument(
         "--jsonl", action="store_true", help="one fact per line instead of a JSON array"
     )

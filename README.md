@@ -276,6 +276,16 @@ Default behavior:
 - `whois` follows referral hints by default unless `--no-referrals` is supplied;
 - `rdap` resolves through IANA bootstrap files unless `--rdap-base-url` is supplied.
 
+## Registrable domains and the public suffix list
+
+`registrata.registrable` reduces a host to the name a registry knows (`api.example.co.uk` to
+`example.co.uk`) with the public suffix list, vendored at `src/registrata/data/` with its date,
+sha256 and licence. The list is MPL-2.0 (`LICENSE-MPL-2.0.txt` beside it); the rest of the package
+stays MIT. It is never fetched at runtime; `tools/refresh_psl.py` refreshes it by hand. The default
+uses the ICANN section only, because a registry has `github.io` and not `user.github.io`;
+`include_private=True` gives the browser reading. `registrata inventory` reduces with it unless
+`--no-psl` is given.
+
 ## Bulk lookups
 
 `registrata bulk` runs the unified lookup over many resources listed one per line
