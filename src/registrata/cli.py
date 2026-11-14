@@ -477,7 +477,7 @@ def _cmd_rdap(args: argparse.Namespace) -> int:
         field_set=getattr(args, "field_set", None),
     )
     if args.json:
-        normalized = (
+        normalized_dict = (
             rdap_module.normalize_rdap(
                 result.data,
                 headers=result.headers,
@@ -494,13 +494,13 @@ def _cmd_rdap(args: argparse.Namespace) -> int:
             "error": result.error,
             "headers": result.headers,
             "data": result.data,
-            "normalized": normalized,
+            "normalized": normalized_dict,
         }
         details = result.error_details()
         if details is not None:
             payload["rdap_error"] = details
         if getattr(args, "record_only", False):
-            payload = {"resource": args.resource, "record": normalized}
+            payload = {"resource": args.resource, "record": normalized_dict}
         _print_json(payload)
         return _lookup_exit_code(result)
 

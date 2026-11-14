@@ -87,12 +87,14 @@ class MemoryBackend(RwhoisBackend):
         if default_auth_area:
             self.add_soa(default_auth_area, primary=f"{default_auth_area}:4321")
 
+    # The base class declares plain attributes; these two are computed, so they
+    # override an attribute with a read-only property on purpose.
     @property
-    def support_register(self) -> bool:
+    def support_register(self) -> bool:  # type: ignore[override]
         return True
 
     @property
-    def support_security(self) -> bool:
+    def support_security(self) -> bool:  # type: ignore[override]
         return bool(self.auth_passwords)
 
     def add_soa(self, authority_area: str, **kwargs: Any) -> SOARecord:
@@ -337,7 +339,8 @@ class MemoryBackend(RwhoisBackend):
             obj.class_name,
             [a for a in obj.attributes if a.name.lower() not in {"id", "updated"}],
         )
-        replacement.add("ID", stored.id)
+        # _find_by_id matched on equality, so the stored ID is the one the caller sent.
+        replacement.add("ID", obj.id)
         replacement.add("Updated", format_timestamp(dt.datetime.now(dt.timezone.utc)))
         self._check_primary_keys(stored_area, cls, replacement, exclude_id=stored.id)
         self.objects[stored_area][index] = replacement

@@ -58,7 +58,7 @@ class Banner:
 
     @property
     def capabilities(self) -> set[Capability]:
-        caps = set()
+        caps: set[Capability] = set()
         for version in self.versions:
             if version.capability is None:
                 continue

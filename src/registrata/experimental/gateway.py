@@ -127,7 +127,7 @@ def _sources(raw: str | None, default: str) -> list[str] | None:
 
 
 def _int_or_none(value: str | int | None, default: int | None = None) -> int | None:
-    if value in (None, ""):
+    if value is None or value == "":
         return default
     try:
         return int(value)
@@ -136,6 +136,8 @@ def _int_or_none(value: str | int | None, default: int | None = None) -> int | N
 
 
 def _float_or_default(value: str | int | float | None, default: float) -> float:
+    if value is None:
+        return default
     try:
         return float(value)
     except (TypeError, ValueError):
@@ -225,17 +227,18 @@ def _whois_payload(
     if not resource:
         raise ValueError("resource is required")
     follow = _bool_or_default(_first(params, "follow_referrals"), True)
+    whois_port = _int_or_none(
+        _first(params, "whois_port")
+        or _first(params, "whois-port")
+        or _first(params, "port"),
+        43,
+    )
     result = lookup_whois(
         resource,
         server=_first(params, "whois_server")
         or _first(params, "whois-server")
         or _first(params, "server"),
-        port=_int_or_none(
-            _first(params, "whois_port")
-            or _first(params, "whois-port")
-            or _first(params, "port"),
-            43,
-        ),
+        port=43 if whois_port is None else whois_port,
         timeout=_float_or_default(_first(params, "timeout"), config.timeout),
         query=_first(params, "query"),
         limiter=limiter,
@@ -584,6 +587,8 @@ class GatewayServer:
         if self._httpd is None:
             return None
         host, port = self._httpd.server_address[0], self._httpd.server_address[1]
+        if not isinstance(host, str):
+            host = bytes(host).decode("ascii", "replace")
         return host, port
 
     def start(self) -> tuple[str, int]:

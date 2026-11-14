@@ -156,9 +156,9 @@ def doctor_report(
     completeness: list[dict[str, Any]] = []
     for record in records:
         payload = record.as_dict()
-        errors = validate_record(payload)
-        if errors:
-            invalid_records.append({"source": record.source, "errors": errors})
+        record_errors = validate_record(payload)
+        if record_errors:
+            invalid_records.append({"source": record.source, "errors": record_errors})
         truncation = payload.get("truncation") or []
         redacted = payload.get("redacted") or []
         subsetting = payload.get("subsetting") or None

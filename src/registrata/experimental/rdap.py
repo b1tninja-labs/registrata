@@ -505,7 +505,7 @@ def load_bootstrap(
     find the fresh file instead of fetching again.
     """
     cache_file = bootstrap_cache_path(cache_dir, kind) if cache_dir else None
-    arguments = {
+    arguments: dict[str, Any] = {
         "url": url,
         "timeout": timeout,
         "max_age_seconds": max_age_seconds,
@@ -614,7 +614,7 @@ def _load_bootstrap(
         )
 
     services = result.data
-    payload: dict[str, Any] = {
+    fresh_payload: dict[str, Any] = {
         "_cached_at": time.time(),
         "services": services,
     }
@@ -623,17 +623,17 @@ def _load_bootstrap(
     etag = _header_value(result.headers, "etag")
     last_modified = _header_value(result.headers, "last-modified")
     if etag:
-        payload["_etag"] = etag
+        fresh_payload["_etag"] = etag
     if last_modified:
-        payload["_last_modified"] = last_modified
+        fresh_payload["_last_modified"] = last_modified
     if cached_payload:
         if etag:
-            payload["_etag"] = etag
+            fresh_payload["_etag"] = etag
         if last_modified:
-            payload["_last_modified"] = last_modified
+            fresh_payload["_last_modified"] = last_modified
 
     if cache_file:
-        _write_json_atomic(cache_file, payload)
+        _write_json_atomic(cache_file, fresh_payload)
     return services
 
 
@@ -767,7 +767,10 @@ def resolve_cidr_candidates(services: dict[str, Any], cidr: str) -> list[str]:
                 network = ipaddress.ip_network(str(prefix), strict=False)
             except ValueError:
                 continue
-            if target.version != network.version or not target.subnet_of(network):
+            if target.version != network.version:
+                continue
+            # The versions match, which mypy cannot see across the union.
+            if not target.subnet_of(network):  # type: ignore[arg-type]
                 continue
             if entry_len is None or network.prefixlen > entry_len:
                 entry_len = network.prefixlen
@@ -1158,7 +1161,12 @@ def query_rdap(
         extra_headers=extra_headers,
     )
 
-    if result.status == 304 and cached_result is not None and cached_entry is not None:
+    if (
+        result.status == 304
+        and cache is not None
+        and cached_result is not None
+        and cached_entry is not None
+    ):
         cached_result.cache_mode = "revalidated"
         cached_result.stale = False
         cached_result.error = None

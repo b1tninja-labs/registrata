@@ -33,7 +33,7 @@ Homepage = "https://github.com/b1tninja-labs/registrata"
 Source = "https://github.com/b1tninja-labs/registrata"
 
 [dependency-groups]
-dev = ["pytest>=8", "ruff>=0.15"]
+dev = ["pytest>=8", "ruff>=0.15", "mypy>=1.10"]
 
 [build-system]
 requires = ["hatchling>=1.26"]
@@ -69,4 +69,12 @@ src = ["src", "tests"]
 # ruff is installed; widening it is a change in its own right, because the codebase
 # was not written against stricter rules.
 select = ["E4", "E7", "E9", "F"]
+
+[tool.mypy]
+python_version = "3.12"
+mypy_path = "src"
+warn_unused_ignores = true
+warn_redundant_casts = true
+no_implicit_optional = true
+strict_equality = true
 

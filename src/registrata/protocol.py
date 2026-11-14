@@ -310,10 +310,10 @@ def parse_response(
             i += 1
             continue
         if line.startswith("%xfer"):
-            groups, j = _parse_xfer_group(raw[i:])
-            resp.xfer_groups.extend([attrs for _, attrs in groups])
+            xfer, j = _parse_xfer_group(raw[i:])
+            resp.xfer_groups.extend([attrs for _, attrs in xfer])
             resp.xfer_objects.extend(
-                ObjectRecord(class_name, attrs) for class_name, attrs in groups
+                ObjectRecord(class_name, attrs) for class_name, attrs in xfer
             )
             i += _grouped_advance(j, line, "%xfer")
             continue

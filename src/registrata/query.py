@@ -78,7 +78,8 @@ def _parse_value_token(token: _Token) -> str:
 
 @dataclass(frozen=True)
 class Expression:
-    pass
+    def serialize(self) -> str:
+        raise NotImplementedError
 
 
 @dataclass(frozen=True)

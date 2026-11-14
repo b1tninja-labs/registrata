@@ -659,10 +659,14 @@ def _normalize_rdap_redacted(
         if not isinstance(entry, dict):
             continue
         entry_lang = _rdap_lang(entry.get("lang"), lang)
-        name = entry.get("name") if isinstance(entry.get("name"), dict) else {}
+        name: dict[str, Any] = (
+            entry["name"] if isinstance(entry.get("name"), dict) else {}
+        )
         if not name and entry.get("name") is not None:
             name = {"description": _clean(entry.get("name"))}
-        reason = entry.get("reason") if isinstance(entry.get("reason"), dict) else {}
+        reason: dict[str, Any] = (
+            entry["reason"] if isinstance(entry.get("reason"), dict) else {}
+        )
         if not reason and entry.get("reason") is not None:
             reason = {"description": _clean(entry.get("reason"))}
         method = _clean(entry.get("method"))
@@ -1065,8 +1069,8 @@ def from_rwhois_object(obj: Any, *, source: str = "rwhois") -> RegistrationRecor
 
     nameservers: list[str] = []
     for attr in ("Server", "Nameserver", "Name-Server", "Host-Name"):
-        values = getattr(obj, "getall", lambda *_: [])
-        nameservers.extend(values(attr))
+        getall: Any = getattr(obj, "getall", lambda *_: [])
+        nameservers.extend(getall(attr))
     record.nameservers = list(dict.fromkeys(str(v) for v in nameservers if _clean(v)))
 
     contacts: dict[str, dict[str, Any]] = {}
@@ -1078,7 +1082,7 @@ def from_rwhois_object(obj: Any, *, source: str = "rwhois") -> RegistrationRecor
         "Org-Tech",
         "Guardian",
     ):
-        values = getattr(obj, "getall", lambda *_: [])(attr)
+        values: list[str] = getattr(obj, "getall", lambda *_: [])(attr)
         if not values:
             continue
         role = {

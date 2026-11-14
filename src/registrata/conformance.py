@@ -71,7 +71,7 @@ class ServerReport:
             "banner": self.banner.raw if self.banner else "",
             "versions": list(self.banner.version_numbers) if self.banner else [],
             "capabilities": {
-                c.name.lower(): bool(c & self.capabilities)
+                (c.name or "").lower(): bool(c & self.capabilities)
                 for c in Capability
                 if int(c)
             },
@@ -140,7 +140,7 @@ def check_server(
 
     report.banner = client.banner
     best = client.banner.best_version() if client.banner else None
-    report.capabilities = best.capability if best else Capability.NONE
+    report.capabilities = (best.capability if best else None) or Capability.NONE
 
     with client:
         report.add("banner", "pass", detail=client.banner.raw if client.banner else "")

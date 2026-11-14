@@ -22,12 +22,16 @@ workspace beside this repository, read `.projecthub/packet.md` if it exists, oth
 
 ## Commands
 
-    python -m pip install -e . pytest ruff
+    python -m pip install -e . pytest ruff mypy
     python -m pytest -q
     python -m pytest -q tests/test_roadmap_rows.py
     python -O -m pytest -q
     python -m ruff check src tests tools
     python -m ruff format --check src tests tools
+    python -m mypy src
+
+`mypy src` is clean (44 files, settings under `[tool.mypy]` in `pyproject.toml`). `tests` and `tools` are not
+in the gate yet: 29 errors remain there (`reg.mypy-tests-tools` in `ROADMAP.md`).
 
 All of them must pass before a change is finished. The tests are offline; `REGISTRATA_RUN_LIVE=1` runs the
 live-fixture suite against real registries.
