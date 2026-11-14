@@ -18,13 +18,14 @@ _LINE = re.compile(r"checkPublicSuffix\((null|'[^']*'), (null|'[^']*')\);")
 
 
 def _vectors() -> list[tuple[str | None, str | None]]:
-    found = []
+    found: list[tuple[str | None, str | None]] = []
     for line in VECTORS.read_text(encoding="utf-8").splitlines():
         match = _LINE.match(line)
         if match:
-            found.append(
-                tuple(None if g == "null" else g.strip("'") for g in match.groups())
+            name, expected = (
+                None if g == "null" else g.strip("'") for g in match.groups()
             )
+            found.append((name, expected))
     return found
 
 
@@ -137,3 +138,91 @@ def test_the_inventory_cli_reduces_with_the_vendored_list_unless_told_not_to(
     assert cli.main(["inventory", "--no-psl", str(path)]) == 0
     assert seen == [registrable.reduce_host, None]
     assert seen[0]("api.example.co.uk") == "example.co.uk"
+
+
+def _list(*rules: str) -> registrable.SuffixList:
+    return registrable.parse_suffix_list(
+        "\n".join(
+            ["// ===BEGIN ICANN DOMAINS===", *rules, "// ===END ICANN DOMAINS==="]
+        )
+    )
+
+
+def test_idna2008_labels_match_by_their_2008_a_label() -> None:
+    """hosts.registrable-idna2008: RFC 5891 section 5.5. The sharp s and the final sigma are valid
+    in IDNA 2008 and keep their own A-labels; IDNA 2003 (the standard library codec) mapped them to
+    "ss" and a plain sigma, which made a rule for ``x.fass`` cover ``x.faß``."""
+    sharp = "faß"
+    assert registrable._a_label(sharp) == "xn--fa-hia"
+    twin = _list("x.fass")
+    # The 2003 twin rule does not cover the sharp s name, so the default rule "*" prevails ...
+    assert registrable.public_suffix(f"y.x.{sharp}", suffixes=twin) == sharp
+    assert registrable.registrable_domain(f"y.x.{sharp}", suffixes=twin) == f"x.{sharp}"
+    # ... and still covers its own spelling.
+    assert registrable.public_suffix("y.x.fass", suffixes=twin) == "x.fass"
+    listed = _list(f"x.{sharp}")
+    assert registrable.public_suffix(f"y.x.{sharp}", suffixes=listed) == f"x.{sharp}"
+    assert (
+        registrable.registrable_domain(f"y.x.{sharp}", suffixes=listed)
+        == f"y.x.{sharp}"
+    )
+    assert registrable.registrable_domain("y.x.fass", suffixes=listed) == "x.fass"
+    # A-label input is exact, and spelled either way it meets the same rule.
+    assert (
+        registrable.public_suffix("y.x.xn--fa-hia", suffixes=listed) == "x.xn--fa-hia"
+    )
+    final_sigma, plain_sigma = "ας", "ασ"
+    sigma = _list(f"x.{plain_sigma}")
+    assert (
+        registrable.public_suffix(f"y.x.{final_sigma}", suffixes=sigma) == final_sigma
+    )
+    assert (
+        registrable.public_suffix(f"y.x.{plain_sigma}", suffixes=sigma)
+        == f"x.{plain_sigma}"
+    )
+    # The zero width non-joiner is kept where IDNA 2008 has a rule for it (Persian, after a
+    # dual-joining letter); IDNA 2003 deleted it, which made the label the same as one without.
+    joined = "می‌خواهم"
+    stripped = joined.replace("‌", "")
+    assert registrable._a_label(joined) is not None
+    assert registrable._a_label(joined) != registrable._a_label(stripped)
+    assert joined.encode("idna") == stripped.encode(
+        "idna"
+    )  # the 2003 codec cannot tell them apart
+
+
+def test_idna2008_conversion_lowercases_and_composes_but_refuses_what_it_cannot_convert() -> (
+    None
+):
+    """Lower case and NFC are the preprocessing a lookup gets; a code point IDNA 2008 disallows (here
+    a full-width letter, which only a compatibility mapping would fix) makes the name unusable."""
+    listed = _list("bä")
+    assert registrable._a_label("BÄ") == registrable._a_label("bä")
+    assert registrable.public_suffix("x.BÄ", suffixes=listed) == "bä"
+    assert registrable.registrable_domain("x.ａ.example") is None
+    assert registrable.registrable_domain("x.。.example") is None
+    # A fake A-label is passed through as written (input already in A-label form is exact).
+    assert registrable._a_label("xn--a") == "xn--a"
+
+
+def test_the_vendored_list_converts_every_unicode_rule_the_same_under_idna2008() -> (
+    None
+):
+    """The 493 non-ASCII rule labels of the 2026-11-12 list convert without error and to the same
+    A-label the IDNA 2003 codec gave, so moving to IDNA 2008 changed no rule of this list."""
+    text = (
+        resources.files(registrable.DATA_PACKAGE)
+        .joinpath(registrable.LIST_NAME)
+        .read_text(encoding="utf-8")
+    )
+    checked = 0
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("//"):
+            continue
+        for label in stripped.split()[0].lstrip("!").split("."):
+            if label.isascii():
+                continue
+            assert registrable._a_label(label) == label.lower().encode("idna").decode()
+            checked += 1
+    assert checked == 493

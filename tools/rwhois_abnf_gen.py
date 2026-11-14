@@ -2094,7 +2094,7 @@ def register_dialogue(case_id: str, verb: str, note: str) -> dict:
         w, w.rendered(), "alpha", "digit", "id-char", "email-char", "any-char", "space"
     )
     claim_terminators(w)
-    expect = {
+    expect: dict[str, object] = {
         "ok": True,
         "other_lines": sum(1 for line in w.lines if not line.startswith("%")),
     }

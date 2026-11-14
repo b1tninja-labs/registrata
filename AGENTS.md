@@ -28,10 +28,11 @@ workspace beside this repository, read `.projecthub/packet.md` if it exists, oth
     python -O -m pytest -q
     python -m ruff check src tests tools
     python -m ruff format --check src tests tools
-    python -m mypy src
+    python -m mypy src tests tools
 
-`mypy src` is clean (44 files, settings under `[tool.mypy]` in `pyproject.toml`). `tests` and `tools` are not
-in the gate yet: 29 errors remain there (`reg.mypy-tests-tools` in `ROADMAP.md`).
+`mypy src tests tools` is clean (settings under `[tool.mypy]` in `pyproject.toml`; `mypy_path` includes the sibling
+`../idnawire`) and is the gate, as in the sibling projects (`reg.mypy-tests-tools` in `ROADMAP.md`, pinned by
+`tests/test_mypy_gate.py`).
 
 All of them must pass before a change is finished. The tests are offline; `REGISTRATA_RUN_LIVE=1` runs the
 live-fixture suite against real registries.
@@ -40,9 +41,11 @@ live-fixture suite against real registries.
 
 - A matrix row reads `[ok]` only when a named test would fail if the behaviour regressed. Update the row in
   the commit that changes the behaviour.
-- The package has no runtime dependencies. Keep it that way. Workspace rule (2026-11-13): standard library
-  only, except that the `cryptography` package may supply cryptographic primitives; every wire format and
-  parser is written here.
+- The package has one runtime dependency, the sibling `idnawire` (IDNA 2008, standard library only), used by
+  `registrable.py` for the A-label of a Unicode label (`hosts.registrable-idna2008`). It resolves from
+  `../idnawire` (pytest `pythonpath`, mypy `mypy_path`) and from a checkout in CI until it publishes. Add no
+  other. Workspace rule (2026-11-13): standard library only, except that the `cryptography` package may supply
+  cryptographic primitives; every wire format and parser is written here.
 - Python 3.12 or newer, `from __future__ import annotations`, `X | None`, and `datetime.UTC`.
 - Commit messages carry no AI attribution trailer.
 - Write scratch output outside the repository.

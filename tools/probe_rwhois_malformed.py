@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import pathlib
 import sys
+from collections.abc import Callable
 
 _SRC = pathlib.Path(__file__).resolve().parents[1] / "src"
 if _SRC.is_dir():
@@ -31,7 +32,7 @@ from registrata.records import (  # noqa: E402
     parse_referral_line,
 )
 
-CASES: list[tuple[str, object]] = [
+CASES: list[tuple[str, Callable[[], object]]] = [
     ("bare %info (no 'on')", lambda: parse_response(["%info stray", "%ok"])),
     ("unterminated %info on", lambda: parse_response(["%info on", "hello", "%ok"])),
     ("%info off without on", lambda: parse_response(["%info off", "%ok"])),

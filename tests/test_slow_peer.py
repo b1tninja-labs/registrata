@@ -17,7 +17,7 @@ from __future__ import annotations
 import socket
 import threading
 import time
-from typing import Callable
+from typing import Any, Callable
 
 import pytest
 
@@ -119,7 +119,7 @@ def answers_slowly(conn: socket.socket, stop: threading.Event) -> None:
         time.sleep(SLOW_LINE_GAP)
 
 
-def call_within(seconds: float, fn: Callable[[], object]) -> object:
+def call_within(seconds: float, fn: Callable[[], Any]) -> Any:
     """Run ``fn`` off the main thread so a missing bound fails the test instead of hanging it.
 
     This matters more than it looks. Deleting the deadline from the client does not, by itself,

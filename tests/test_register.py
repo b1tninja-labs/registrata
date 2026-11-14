@@ -362,7 +362,7 @@ def test_registration_requires_authentication_when_the_backend_can(backend, serv
 def test_a_read_only_backend_reports_the_directive_as_unavailable():
     class ReadOnly(MemoryBackend):
         @property
-        def support_register(self) -> bool:
+        def support_register(self) -> bool:  # type: ignore[override]
             return False
 
     instance = RwhoisServer(

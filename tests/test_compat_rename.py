@@ -12,6 +12,7 @@ import json
 import logging
 import sqlite3
 import sys
+from typing import Any
 
 import pytest
 
@@ -20,7 +21,7 @@ from registrata.cache import SQLiteCache
 from registrata.observability import JsonFormatter
 
 
-def _fresh_rwhois_import() -> object:
+def _fresh_rwhois_import() -> Any:
     for name in [n for n in sys.modules if n == "rwhois" or n.startswith("rwhois.")]:
         del sys.modules[name]
     with pytest.warns(DeprecationWarning, match="deprecated"):

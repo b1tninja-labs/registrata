@@ -645,17 +645,18 @@ def main() -> int:
     cases = []
     for group, subdir in ((VALID, "valid"), (MALFORMED, "malformed"), (WIRE, "wire")):
         for case in group:
-            claims = LEGACY_ABNF.get(case["id"])
+            case_id = str(case["id"])
+            claims = LEGACY_ABNF.get(case_id)
             if claims is None:
-                raise SystemExit(f"{case['id']}: no ABNF claims recorded for it")
-            validate_claims(case["id"], claims, transcript_text(case))
+                raise SystemExit(f"{case_id}: no ABNF claims recorded for it")
+            validate_claims(case_id, claims, transcript_text(case))
             cases.append(write_case({**case, "abnf": claims}, subdir))
     derived = generate_cases()
     for case in derived:
         validate_case(case)
         if case.get("kind", "valid") not in _SUBDIRS:
             raise SystemExit(f"{case['id']}: unknown kind {case.get('kind')!r}")
-        cases.append(write_case(case, _SUBDIRS[case.get("kind", "valid")]))
+        cases.append(write_case(case, _SUBDIRS[str(case.get("kind", "valid"))]))
     ids = [entry["id"] for entry in cases]
     if len(set(ids)) != len(ids):
         duplicates = sorted({name for name in ids if ids.count(name) > 1})

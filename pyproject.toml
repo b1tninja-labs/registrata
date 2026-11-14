@@ -18,7 +18,9 @@ classifiers = [
     "Topic :: Internet",
     "Topic :: Software Development :: Libraries :: Python Modules",
 ]
-dependencies = []
+# idnawire is the portfolio's IDNA 2008 library (standard library only). It is a sibling checkout until it
+# publishes (`../idnawire`, see pythonpath and mypy_path below) and is the only runtime dependency.
+dependencies = ["idnawire"]
 
 [project.optional-dependencies]
 all = []
@@ -57,7 +59,7 @@ exclude = ["**/__pycache__"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["src"]
+pythonpath = ["src", "../idnawire"]
 
 [tool.ruff]
 target-version = "py312"
@@ -72,7 +74,7 @@ select = ["E4", "E7", "E9", "F"]
 
 [tool.mypy]
 python_version = "3.12"
-mypy_path = "src"
+mypy_path = "src:../idnawire"
 warn_unused_ignores = true
 warn_redundant_casts = true
 no_implicit_optional = true

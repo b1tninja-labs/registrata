@@ -13,6 +13,9 @@ from __future__ import annotations
 
 import json
 import pathlib
+import socket
+from collections.abc import Callable
+from typing import Any, cast
 
 import pytest
 
@@ -57,7 +60,7 @@ EXCEPTIONS = {
     "RwhoisParseError": RwhoisParseError,
     "RwhoisProtocolError": RwhoisProtocolError,
 }
-PARSERS = {
+PARSERS: dict[str, Callable[[list[str]], Any]] = {
     "query": parse_query_result,
     "response": parse_response,
     "directive": parse_directive_response,
@@ -405,9 +408,9 @@ def _roundtrip(case_id: str, kind: str) -> None:
     if kind == "status":
         result = parse_case(case)
         original = [line for line in source if line.startswith("%status")]
-        rendered = [f"%status {key}:{value}" for key, value in result.status]
-        assert rendered == original, (
-            f"{case_id}: status round-trip {rendered} != {original}"
+        rendered_status = [f"%status {key}:{value}" for key, value in result.status]
+        assert rendered_status == original, (
+            f"{case_id}: status round-trip {rendered_status} != {original}"
         )
         return
 
@@ -461,7 +464,7 @@ def test_wire_transcripts(case_id: str) -> None:
     case = CASES[case_id]
     expect = case["expect"]
     reader = LineReader(
-        _FakeSocket(raw(case)),
+        cast("socket.socket", _FakeSocket(raw(case))),
         buffer_size=4096,
         max_line_bytes=int(expect.get("max_line_bytes", 1_048_576)),
     )

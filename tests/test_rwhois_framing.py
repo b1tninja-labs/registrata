@@ -248,7 +248,7 @@ def test_a_banner_field_that_bypassed_construction_still_cannot_inject(
     Attributes can be set after ``__init__`` by anything holding the server -- a test fixture, a
     reload path, a subclass -- and a wire rule enforced only in a constructor is not enforced.
     """
-    app = RwhoisServer(object(), server_name="ok.example.net")  # type: ignore[arg-type]
+    app = RwhoisServer(object(), server_name="ok.example.net")
     setattr(app, field, "host.example.net\r\n%error 200 forged")
 
     with pytest.raises(RwhoisError):

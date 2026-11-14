@@ -13,10 +13,16 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
+      # idnawire is an unpublished sibling (standard library only), installed from its own repository.
+      - uses: actions/checkout@v4
+        with:
+          repository: b1tninja/idnawire
+          path: .deps/idnawire
+      - run: python -m pip install --no-deps .deps/idnawire
       - run: python -m pip install -e . "ruff>=0.15" "mypy>=1.10"
       - run: ruff check src tests tools
       - run: ruff format --check src tests tools
-      - run: mypy src
+      - run: mypy src tests tools
 
   test:
     strategy:
@@ -30,6 +36,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
+      - uses: actions/checkout@v4
+        with:
+          repository: b1tninja/idnawire
+          path: .deps/idnawire
+      - run: python -m pip install --no-deps .deps/idnawire
       - run: python -m pip install -e . "pytest>=8"
       - run: python -m pytest -q
       - run: python -m pytest -q tests/test_roadmap_rows.py

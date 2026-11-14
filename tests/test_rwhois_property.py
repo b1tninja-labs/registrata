@@ -29,6 +29,7 @@ The four properties:
 
 from __future__ import annotations
 
+import functools
 import random
 import sys
 from typing import Callable
@@ -604,7 +605,7 @@ def test_spliced_transcript_terminates(seed: int) -> None:
             for transcript in ([hostile], [hostile, "%ok"], ["%ok", hostile]):
                 for parser in TRANSCRIPT_PARSERS:
                     try:
-                        _within_line_budget(lambda lines=transcript, p=parser: p(lines))
+                        _within_line_budget(functools.partial(parser, transcript))
                     except _Stalled as exc:
                         stalls.append(
                             f"{parser.__name__} on {kind} {transcript!r}: {exc}"

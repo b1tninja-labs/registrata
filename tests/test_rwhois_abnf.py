@@ -38,10 +38,12 @@ a timeout (see ``_run_within_line_budget``).
 
 from __future__ import annotations
 
+import functools
 import json
 import pathlib
+import socket
 import sys
-from typing import Callable
+from typing import Any, Callable, cast
 
 import pytest
 
@@ -89,7 +91,7 @@ VALID_IDS = sorted(cid for cid, case in CASES.items() if case["kind"] == "valid"
 
 PRODUCTIONS = rwhois_grammar.PRODUCTIONS
 PATTERNS = rwhois_abnf_match.PATTERNS
-PARSERS: dict[str, Callable[[list[str]], object]] = {
+PARSERS: dict[str, Callable[[list[str]], Any]] = {
     "query": parse_query_result,
     "response": parse_response,
     "directive": parse_directive_response,
@@ -272,7 +274,7 @@ class MemorySocket:
 
 
 def reader_first_line(payload: bytes) -> str:
-    reader = LineReader(MemorySocket(payload))
+    reader = LineReader(cast("socket.socket", MemorySocket(payload)))
     try:
         return reader.readline()
     finally:
@@ -650,7 +652,9 @@ VALIDATORS: dict[str, tuple[str, Callable[[str], object], bool]] = {
     ),
     "bin-boolean": (
         "registrata.query.parse_query",
-        lambda v: parse_query(f"a.example.net {v} b.example.net").expression.operation,
+        lambda v: getattr(
+            parse_query(f"a.example.net {v} b.example.net").expression, "operation"
+        ),
         True,
     ),
     "capability-id": (
@@ -974,7 +978,9 @@ def test_leniency_list_covers_every_accepting_mutation_family() -> None:
     problems: list[str] = []
     for family, mutants in sorted(families.items()):
         accepted = [
-            mutant for mutant in mutants if accepts(lambda m=mutant: parse_mutant(m))
+            mutant
+            for mutant in mutants
+            if accepts(functools.partial(parse_mutant, mutant))
         ]
         entries = LENIENT_FAMILIES[family]
         unknown = sorted(set(entries) - recorded)
@@ -1216,10 +1222,10 @@ def test_drop_space_battery_covers_both_keyword_classes() -> None:
     """
     keywords = {keyword_of(mutant[3][mutant[1]]) for mutant in DROP_SPACE_MUTANTS}
     assert keywords & set(STRICT_KEYWORD_SPACES), (
-        f"no strict keyword mutated: {sorted(keywords)}"
+        f"no strict keyword mutated: {sorted(map(str, keywords))}"
     )
     assert keywords - set(STRICT_KEYWORD_SPACES), (
-        f"only strict keywords mutated: {sorted(keywords)}"
+        f"only strict keywords mutated: {sorted(map(str, keywords))}"
     )
     assert None not in keywords, (
         f"a mutant line lost its keyword: {sorted(map(str, keywords))}"
@@ -1285,7 +1291,7 @@ def test_line_budget_is_generous_for_a_two_line_parse() -> None:
     for prefix in GROUPED_PREFIXES:
         line = f"{prefix} domain:description:x"
         costs.append(
-            run_within_line_budget(lambda line=line: parse_response([line, "%ok"]))
+            run_within_line_budget(functools.partial(parse_response, [line, "%ok"]))
         )
     worst = max(costs)
     assert worst < LINE_BUDGET // 4, (

@@ -248,7 +248,7 @@ def _snapshot_rows() -> dict[str, list[str]]:
     for record in root.iter(IANA_NS + "record"):
         name = record.findtext(IANA_NS + "name") or ""
         refs = [
-            f"RFC {x.get('data')[3:]}"
+            f"RFC {(x.get('data') or '')[3:]}"
             for x in record.findall(IANA_NS + "xref")
             if x.get("type") == "rfc" and (x.get("data") or "").startswith("rfc")
         ]

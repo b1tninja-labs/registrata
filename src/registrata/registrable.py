@@ -7,10 +7,11 @@ in a rule matches any one label; with no match the prevailing rule is ``*``; an 
 loses its leftmost label; the public suffix is the labels the prevailing rule covers and the
 registrable domain is that suffix plus one more label.
 
-Labels are matched as A-labels (RFC 5890 section 2.3.2.1). The standard library's ``idna``
-codec implements IDNA 2003, so a label whose 2003 and 2008 mappings differ (the sharp s, final
-sigma, ZWJ and ZWNJ) is matched by its 2003 form: a known limit, recorded in ROADMAP.md as
-``hosts.registrable-idna2008``. Input already in A-label form is exact.
+Labels are matched as A-labels (RFC 5890 section 2.3.2.1), converted by ``idnawire`` under IDNA
+2008 (RFC 5891 section 5.5), so the sharp s, final sigma, ZWJ and ZWNJ keep their 2008 forms
+(row ``hosts.registrable-idna2008``). The Unicode version of that check is the interpreter's, so
+a label with a newer code point is unusable and gives None. Input already in A-label form is
+exact.
 
 The list has two sections. A registry (WHOIS or RDAP) knows names registered under an ICANN
 suffix, so ``include_private`` defaults to False: the registrable domain of
@@ -27,9 +28,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import unicodedata
 from dataclasses import dataclass
 from functools import lru_cache
 from importlib import resources
+
+import idnawire
 
 DATA_PACKAGE = "registrata.data"
 LIST_NAME = "public_suffix_list.dat"
@@ -48,15 +52,25 @@ class SuffixListError(ValueError):
 
 
 def _a_label(label: str) -> str | None:
-    """The lower-case A-label of one label, or None when it cannot be one."""
+    """The lower-case A-label of one label, or None when it cannot be one.
+
+    A label with a non-ASCII character is a U-label and goes through ``idnawire`` (IDNA 2008,
+    RFC 5891 section 5.5). Lower case and NFC are the only mapping applied first, the part of RFC
+    5891 section 5.2's preprocessing a lookup of a hand-typed name needs; anything else that IDNA
+    2008 refuses (an uppercase-only letter, a disallowed code point, a code point newer than the
+    interpreter's Unicode, a failed contextual rule) is unusable. An ASCII label is returned as
+    written, lower-cased, and not validated: input already in A-label form is exact.
+    """
     if not label:
         return None
     lowered = label.lower()
     if lowered.isascii():
         return lowered
     try:
-        return lowered.encode("idna").decode("ascii")
-    except UnicodeError:
+        return idnawire.to_a_label(
+            unicodedata.normalize("NFC", lowered), idnawire.Mode.LOOKUP
+        )
+    except idnawire.IdnaError:
         return None
 
 
