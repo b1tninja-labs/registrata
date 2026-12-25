@@ -16,7 +16,7 @@ jobs:
       # idnawire is an unpublished sibling (standard library only), installed from its own repository.
       - uses: actions/checkout@v4
         with:
-          repository: b1tninja/idnawire
+          repository: b1tninja-labs/idnawire
           path: .deps/idnawire
       - run: python -m pip install --no-deps .deps/idnawire
       - run: python -m pip install -e . "ruff>=0.15" "mypy>=1.10"
@@ -38,7 +38,7 @@ jobs:
           python-version: ${{ matrix.python }}
       - uses: actions/checkout@v4
         with:
-          repository: b1tninja/idnawire
+          repository: b1tninja-labs/idnawire
           path: .deps/idnawire
       - run: python -m pip install --no-deps .deps/idnawire
       - run: python -m pip install -e . "pytest>=8"
