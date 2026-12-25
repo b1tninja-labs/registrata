@@ -19,7 +19,8 @@ jobs:
           repository: b1tninja-labs/idnawire
           path: .deps/idnawire
       - run: python -m pip install --no-deps .deps/idnawire
-      - run: python -m pip install -e . "ruff>=0.15" "mypy>=1.10"
+      # pytest is here for mypy, which type-checks the tests.
+      - run: python -m pip install -e . "ruff>=0.15" "mypy>=1.10" "pytest>=8"
       - run: ruff check src tests tools
       - run: ruff format --check src tests tools
       - run: mypy src tests tools

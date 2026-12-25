@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import unicodedata
 from importlib import resources
 from pathlib import Path
 
@@ -184,8 +185,19 @@ def test_idna2008_labels_match_by_their_2008_a_label() -> None:
     # dual-joining letter); IDNA 2003 deleted it, which made the label the same as one without.
     joined = "می‌خواهم"
     stripped = joined.replace("‌", "")
-    assert registrable._a_label(joined) is not None
+    # idnawire has the Joining_Type table only for Unicode 16.0.0 and refuses the label on an
+    # interpreter with another version (its ROADMAP row idna.ucd.joining), so 3.12 and 3.13 get None.
+    if unicodedata.unidata_version == "16.0.0":
+        assert registrable._a_label(joined) is not None
+    else:
+        assert registrable._a_label(joined) is None
     assert registrable._a_label(joined) != registrable._a_label(stripped)
+    # After a virama the rule needs no table, so every supported interpreter keeps the joiner.
+    virama = "\u0915\u094d\u200c\u0937"
+    assert registrable._a_label(virama) is not None
+    assert registrable._a_label(virama) != registrable._a_label(
+        virama.replace("\u200c", "")
+    )
     assert joined.encode("idna") == stripped.encode(
         "idna"
     )  # the 2003 codec cannot tell them apart

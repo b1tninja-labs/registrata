@@ -20,7 +20,8 @@ def parse_timestamp(value: str) -> dt.datetime:
 def format_timestamp(value: dt.datetime) -> str:
     if value.tzinfo is not None:
         value = value.astimezone(dt.timezone.utc).replace(tzinfo=None)
-    return value.strftime("%Y%m%d%H%M%S") + f"{value.microsecond // 1000:03d}"
+    # The year is padded here: %Y gives fewer than four digits below year 1000 on Linux before 3.14.
+    return f"{value.year:04d}{value:%m%d%H%M%S}{value.microsecond // 1000:03d}"
 
 
 @dataclass

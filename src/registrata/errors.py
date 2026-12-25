@@ -107,8 +107,11 @@ class RwhoisProtocolError(RwhoisError):
     """Local protocol violation, not a server `%error` response."""
 
 
-class RwhoisParseError(ValueError, RwhoisProtocolError):
+class RwhoisParseError(RwhoisProtocolError, ValueError):
     """Raised when wire data does not match RFC 2167 enough to parse."""
+
+    # RwhoisProtocolError comes first so that RwhoisError.__init__ runs: with ValueError first,
+    # Python 3.12 and 3.13 take ValueError's own __init__ and error_text is never set.
 
 
 class RegistrationDeferred(RwhoisError):

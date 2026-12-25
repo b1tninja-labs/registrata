@@ -393,6 +393,10 @@ def test_generated_time_stamp_survives_the_timestamp_helpers(seed: int) -> None:
     assert format_timestamp(parse_timestamp(stamp)) == stamp
 
 
+def test_a_year_below_1000_keeps_its_four_digits() -> None:
+    assert format_timestamp(parse_timestamp("05200323225610734")) == "05200323225610734"
+
+
 @pytest.mark.parametrize("seed", SEEDS)
 def test_generated_capability_id_reaches_a_fixed_point(seed: int) -> None:
     """Decoding is case-insensitive and re-encoding is stable after one normalization.
