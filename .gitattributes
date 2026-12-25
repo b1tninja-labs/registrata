@@ -8,6 +8,11 @@
 .gitignore text eol=lf
 .gitattributes text eol=lf
 
+# Vendored lists are pinned by the sha256 of their lf bytes; a Windows checkout with
+# core.autocrlf would otherwise rewrite them.
+src/registrata/data/** text eol=lf
+tests/fixtures/iana/** text eol=lf
+
 # Wire transcripts must keep crlf exactly as a server would send it:
 # tests/test_rwhois_corpus.py reads raw bytes and asserts crlf termination, and the
 # wire/ fixtures deliberately contain non-crlf and 8-bit payloads. This rule is last
